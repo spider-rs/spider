@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v2.54.3
+
+1. fix(website): a crawl no longer ends while links of the current batch still wait for a permit. With `with_concurrency_limit(Some(1))`, or with a shared semaphore that other crawls held, the crawl stopped after the first page that added no new link and dropped the rest of the batch (#460, #461). The fix covers every crawl loop: HTTP, HTTP send, cmd, Chrome, Chrome send, smart and WebDriver.
+
 ## v2.54.2
 
 1. chore(deps): lockfile bumps past open RustSec advisories. `hickory-net`, `hickory-proto` and `hickory-resolver` 0.26.1 to 0.26.3, `quinn-udp` 0.5.15 to 0.5.16, `rustix` 1.1.4 to 1.1.6, `tokio` 1.53.1 to 1.53.3 (#453).

@@ -56,3 +56,58 @@ async fn a_concurrency_limit_of_one_requests_each_link() {
     let links = website.get_links();
     assert_eq!(links.len(), 11, "{links:?}");
 }
+
+/// The same crawl through `crawl_raw_send`, which runs on a clone of the
+/// website, so the test counts the pages that reach the subscription.
+#[tokio::test]
+async fn a_concurrency_limit_of_one_sends_each_page() {
+    let port = start_server();
+    let url = format!("http://127.0.0.1:{port}/");
+    let mut website = Website::new(&url);
+    website.with_concurrency_limit(Some(1));
+    website.configure_setup().await;
+
+    let mut rx = website.subscribe(32);
+    let pages = tokio::spawn(async move {
+        let mut urls = std::collections::HashSet::new();
+        while let Ok(page) = rx.recv().await {
+            urls.insert(page.get_url().to_string());
+        }
+        urls
+    });
+
+    website.crawl_raw_send(None).await;
+    website.unsubscribe();
+
+    let urls = pages.await.unwrap();
+    assert_eq!(urls.len(), 11, "{urls:?}");
+}
+
+/// The same crawl through `crawl_concurrent_cmd`, with `curl` as the fetcher.
+#[cfg(feature = "cmd")]
+#[tokio::test]
+async fn a_concurrency_limit_of_one_runs_the_cmd_for_each_link() {
+    let Ok(curl) = which_curl() else {
+        eprintln!("curl not found, skipping");
+        return;
+    };
+    let port = start_server();
+    let mut website = Website::new(&format!("http://127.0.0.1:{port}/"));
+    website.with_concurrency_limit(Some(1));
+
+    website
+        .crawl_concurrent_cmd(curl, vec!["-s".into(), "{url}".into()], &None)
+        .await;
+
+    let links = website.get_links();
+    assert_eq!(links.len(), 11, "{links:?}");
+}
+
+#[cfg(feature = "cmd")]
+fn which_curl() -> Result<std::path::PathBuf, ()> {
+    ["/usr/bin/curl", "/bin/curl", "/usr/local/bin/curl"]
+        .iter()
+        .map(std::path::PathBuf::from)
+        .find(|p| p.exists())
+        .ok_or(())
+}

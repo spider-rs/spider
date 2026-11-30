@@ -5138,18 +5138,28 @@ impl Website {
 
                 self.dequeue(&mut q, &mut links, &mut exceeded_budget).await;
 
-                if (links.is_empty() && set.is_empty()) || exceeded_budget {
-                    if exceeded_budget {
-                        while let Some(links) = stream.next().await {
-                            self.extra_links_insert(links);
-                        }
-                        while let Some(links) = set.join_next().await {
-                            if let Ok(links) = links {
-                                self.extra_links_extend(links.0);
-                            }
+                if exceeded_budget {
+                    while let Some(links) = stream.next().await {
+                        self.extra_links_insert(links);
+                    }
+                    while let Some(links) = set.join_next().await {
+                        if let Ok(links) = links {
+                            self.extra_links_extend(links.0);
                         }
                     }
                     break 'outer;
+                }
+
+                if links.is_empty() && set.is_empty() {
+                    // Links of the batch that waited for a permit are still
+                    // in `stream`. Crawl them in the next round.
+                    while let Some(link) = stream.next().await {
+                        links.insert(link);
+                    }
+                    if links.is_empty() {
+                        break 'outer;
+                    }
+                    break;
                 }
             }
 
@@ -10084,11 +10094,21 @@ impl Website {
                                         else => break,
                                     };
 
-                                    if links.is_empty() && set.is_empty() || exceeded_budget {
-                                        if exceeded_budget {
-                                            while set.join_next().await.is_some() {}
-                                        }
+                                    if exceeded_budget {
+                                        while set.join_next().await.is_some() {}
                                         break 'outer;
+                                    }
+
+                                    if links.is_empty() && set.is_empty() {
+                                        // Links of the batch that waited for a permit are
+                                        // still in `stream`. Crawl them in the next round.
+                                        while let Some(link) = stream.next().await {
+                                            links.insert(link);
+                                        }
+                                        if links.is_empty() {
+                                            break 'outer;
+                                        }
+                                        break;
                                     }
                                 }
 
@@ -10623,12 +10643,22 @@ impl Website {
                         .dequeue(&mut q, &mut links, &mut exceeded_budget)
                         .await;
 
-                    if links.is_empty() && set.is_empty() || exceeded_budget {
+                    if exceeded_budget {
                         // await for all tasks to complete.
-                        if exceeded_budget {
-                            while set.join_next().await.is_some() {}
-                        }
+                        while set.join_next().await.is_some() {}
                         break 'outer;
+                    }
+
+                    if links.is_empty() && set.is_empty() {
+                        // Links of the batch that waited for a permit are still
+                        // in `stream`. Crawl them in the next round.
+                        while let Some(link) = stream.next().await {
+                            links.insert(link);
+                        }
+                        if links.is_empty() {
+                            break 'outer;
+                        }
+                        break;
                     }
                 }
 
@@ -11161,11 +11191,21 @@ impl Website {
                                         else => break,
                                     };
 
-                                    if links.is_empty() && set.is_empty() || exceeded_budget {
-                                        if exceeded_budget {
-                                            while set.join_next().await.is_some() {}
-                                        }
+                                    if exceeded_budget {
+                                        while set.join_next().await.is_some() {}
                                         break 'outer;
+                                    }
+
+                                    if links.is_empty() && set.is_empty() {
+                                        // Links of the batch that waited for a permit are
+                                        // still in `stream`. Crawl them in the next round.
+                                        while let Some(link) = stream.next().await {
+                                            links.insert(link);
+                                        }
+                                        if links.is_empty() {
+                                            break 'outer;
+                                        }
+                                        break;
                                     }
                                 }
 
@@ -11575,22 +11615,25 @@ impl Website {
                                     } else {
                                         break
                                     }
-
-                                    if links.is_empty() && set.is_empty() || exceeded_budget {
-                                        if exceeded_budget {
-                                            while set.join_next().await.is_some() {}
-                                        }
-                                        break 'outer;
-                                    }
                                 }
                                 else => break,
                             };
 
-                            if links.is_empty() && set.is_empty() || exceeded_budget {
-                                if exceeded_budget {
-                                    while set.join_next().await.is_some() {}
-                                }
+                            if exceeded_budget {
+                                while set.join_next().await.is_some() {}
                                 break 'outer;
+                            }
+
+                            if links.is_empty() && set.is_empty() {
+                                // Links of the batch that waited for a permit are still
+                                // in `stream`. Crawl them in the next round.
+                                while let Some(link) = stream.next().await {
+                                    links.insert(link);
+                                }
+                                if links.is_empty() {
+                                    break 'outer;
+                                }
+                                break;
                             }
                         }
 
@@ -12183,11 +12226,21 @@ impl Website {
                         else => break,
                     }
 
-                    if links.is_empty() && set.is_empty() || exceeded_budget {
-                        if exceeded_budget {
-                            while set.join_next().await.is_some() {}
-                        }
+                    if exceeded_budget {
+                        while set.join_next().await.is_some() {}
                         break 'outer;
+                    }
+
+                    if links.is_empty() && set.is_empty() {
+                        // Links of the batch that waited for a permit are still
+                        // in `stream`. Crawl them in the next round.
+                        while let Some(link) = stream.next().await {
+                            links.insert(link);
+                        }
+                        if links.is_empty() {
+                            break 'outer;
+                        }
+                        break;
                     }
                 }
 
