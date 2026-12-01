@@ -6,7 +6,7 @@ Criterion benches for the `spider` crate.
 
 | Bench | What it times |
 |---|---|
-| [`crawl.rs`](./crawl.rs) | A full crawl of one site, 10 samples. It runs Spider, then [Colly](./go_colly.rs), [node-crawler](./node_crawler.rs) and `wget` against the same site. |
+| [`crawl.rs`](./crawl.rs) | A full crawl of one site with Spider, 10 samples. It can time three other crawlers against the same site, each switched on by an env var. |
 | [`core.rs`](./core.rs) | Micro-benchmarks of parts inside the crate. |
 
 ## Run them
@@ -16,6 +16,6 @@ cargo bench --bench core
 SPIDER_BENCH_URL=http://localhost:3000 cargo bench --bench crawl
 ```
 
-`SPIDER_BENCH_URL` picks the site to crawl. Point it at a site you serve on the same machine, as [the CI workflow](../.github/workflows/bench.yml) does, so the result measures the crawler and not your network. The Colly, node-crawler and `wget` runs need Go, Node.js and `wget` installed.
+`SPIDER_BENCH_URL` picks the site to crawl. Point it at a site you serve on the same machine, as [the CI workflow](../.github/workflows/bench.yml) does, so the result measures the crawler and not your network. Set `BENCH_GO_COLLY=true`, `BENCH_NODE_CRAWLER=true` or `BENCH_C_WGET=true` to add the other crawlers. They need Go, Node.js and `wget` installed.
 
 [BENCHMARKS.md](./BENCHMARKS.md) says where published results live.

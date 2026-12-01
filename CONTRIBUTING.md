@@ -40,7 +40,7 @@ spider_worker/       Distributed crawling worker
 spider_utils/        CSS/XPath scraping utilities
 spider_agent_html/   HTML extraction for agent pipelines
 spider_agent_types/  Shared types for the agent crate
-examples/            73 runnable examples covering most features
+examples/            72 runnable examples covering most features
 benches/             Criterion benchmarks
 ```
 

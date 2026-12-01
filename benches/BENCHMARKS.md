@@ -14,4 +14,4 @@ Dated runs of the hosted API, which runs this engine, are on the [Spider benchma
 - Use a machine that is doing nothing else. Shared CI runners vary from run to run.
 - Record the commit, the machine and the date beside the number.
 
-`SPIDER_BENCH_URL` sets the target for the crawl bench, and `SPIDER_BENCH_URL_LARGE` sets it for the large crawl.
+`SPIDER_BENCH_URL` sets the target for the crawl bench.

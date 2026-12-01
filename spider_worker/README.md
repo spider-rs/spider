@@ -6,7 +6,7 @@ A spider worker to decentralize the crawl lifting.
 
 ## Dependencies
 
-This project depends on the [spider](../README.md) crate.
+This project depends on the [spider](https://github.com/spider-rs/spider) crate.
 
 ## Usage
 
