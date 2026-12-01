@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="132" viewBox="0 0 820 132" role="img" aria-label="99.9% of 1,000 URLs returned. 74 pages a second. 45 ms to first result on static pages.">
+<rect x="0.5" y="0.5" width="819" height="131" rx="12" fill="#0d1117" stroke="#3d444d"/>
+<text x="136.7" y="66" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="40" font-weight="700" letter-spacing="-1" fill="#f0f6fc">99.9%</text>
+<text x="136.7" y="96" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#9198a1">of 1,000 URLs returned</text>
+<line x1="273.3" y1="28" x2="273.3" y2="104" stroke="#3d444d"/>
+<text x="410.0" y="66" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="40" font-weight="700" letter-spacing="-1" fill="#f0f6fc">74</text>
+<text x="410.0" y="96" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#9198a1">pages a second</text>
+<line x1="546.7" y1="28" x2="546.7" y2="104" stroke="#3d444d"/>
+<text x="683.3" y="66" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="40" font-weight="700" letter-spacing="-1" fill="#f0f6fc">45 ms</text>
+<text x="683.3" y="96" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#9198a1">to first result, static pages</text>
+<rect x="390.0" y="0" width="40" height="3" rx="1.5" fill="#21c45d"/>
+</svg>

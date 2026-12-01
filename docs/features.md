@@ -1,14 +1,12 @@
-# Spider
+# Spider features and reference
 
-![crate version](https://img.shields.io/crates/v/spider.svg)
-
-Multithreaded async crawler/indexer using [isolates](https://research.cs.wisc.edu/areas/os/Seminar/schedules/papers/Deconstructing_Process_Isolation_final.pdf) and IPC channels for communication with the ability to run decentralized.
+Configuration, feature flags and worked examples for the `spider` crate. The [README](../README.md) has the quickstart.
 
 ## Dependencies
 
 On Linux
 
-- OpenSSL 1.0.1, 1.0.2, 1.1.0, or 1.1.1
+- OpenSSL
 
 ## Example
 
@@ -28,7 +26,7 @@ use spider::website::Website;
 
 #[tokio::main]
 async fn main() {
-    // Get your API key free at https://spider.cloud
+    // Get an API key at https://spider.cloud
     let config = SpiderCloudConfig::new("YOUR_API_KEY")
         .with_mode(SpiderCloudMode::Smart)
         .with_return_format(SpiderCloudReturnFormat::Markdown);
@@ -71,7 +69,7 @@ website.configuration.http2_prior_knowledge = false; // Enable if you know the w
 website.configuration.user_agent = Some("myapp/version".into()); // Defaults to using a random agent
 website.on_link_find_callback = Some(|s, html| { println!("link target: {}", s); (s, html)}); // Callback to run on each link find - useful for mutating the url, ex: convert the top level domain from `.fr` to `.es`.
 website.configuration.blacklist_url.get_or_insert(Default::default()).push("https://choosealicense.com/licenses/".into());
-website.configuration.proxies.get_or_insert(Default::default()).push("socks5://10.1.1.1:12345".into()); // Defaults to None - proxy list.
+website.configuration.proxies.get_or_insert(Default::default()).push("socks5://proxy.example.com:1080".into()); // Defaults to None - proxy list.
 website.configuration.budget = Some(spider::hashbrown::HashMap::from([(spider::CaseInsensitiveString::new("*"), 300), (spider::CaseInsensitiveString::new("/licenses"), 10)])); // Defaults to None.
 website.configuration.cron_str = "1/5 * * * * *".into(); // Defaults to empty string - Requires the `cron` feature flag
 website.configuration.cron_type = spider::website::CronType::Crawl; // Defaults to CronType::Crawl - Requires the `cron` feature flag
@@ -81,7 +79,7 @@ website.configuration.cache = false; // HTTP caching. Requires the `cache` or `c
 website.crawl().await;
 ```
 
-The builder pattern is also available v1.33.0 and up:
+The builder pattern sets the same options:
 
 ```rust
 let mut website = Website::new("https://choosealicense.com");
@@ -93,20 +91,20 @@ website
    .with_delay(0)
    .with_request_timeout(None)
    .with_http2_prior_knowledge(false)
-   .with_user_agent(Some("myapp/version".into()))
+   .with_user_agent(Some("myapp/version"))
    .with_budget(Some(spider::hashbrown::HashMap::from([("*", 300), ("/licenses", 10)])))
    .with_limit(300)
    .with_caching(false)
    .with_external_domains(Some(Vec::from(["https://creativecommons.org/licenses/by/3.0/"].map( |d| d.to_string())).into_iter()))
    .with_headers(None)
    .with_blacklist_url(Some(Vec::from(["https://choosealicense.com/licenses/".into()])))
-   .with_cron("1/5 * * * * *", Default::Default())
+   .with_cron("1/5 * * * * *", Default::default())
    .with_proxies(None);
 ```
 
 ## Performance: Global Allocator
 
-A custom global allocator can improve throughput by 30-60% under high concurrency.
+A custom global allocator can improve throughput under high concurrency.
 Use [`mimalloc`](https://crates.io/crates/mimalloc) for mixed crawl+parse workloads
 or [`tikv-jemallocator`](https://crates.io/crates/tikv-jemallocator) for pure crawl workloads.
 
@@ -162,7 +160,7 @@ spider = { version = "2", features = ["regex", "ua_generator"] }
 1. `chrome_remote_cache`: Use a remote cache for chrome and HTTP (hybrid) - view the [chromey remote caching](https://github.com/spider-rs/chromey?tab=readme-ov-file#remote-caching) to learn more.
 1. `adblock`: Enables the ability to block ads when using chrome and chrome_intercept.
 1. `cookies`: Enables cookies storing and setting to use for request.
-1. `real_browser`: Enables the ability to bypass protected pages.
+1. `real_browser`: Sends requests with the headers and TLS settings of a real browser.
 1. `cron`: Enables the ability to start cron jobs for the website.
 1. `spoof`: Spoof HTTP headers for the request.
 1. `openai`: Enables OpenAI to generate dynamic browser executable scripts. Make sure to use the env var `OPENAI_API_KEY`.
@@ -170,11 +168,11 @@ spider = { version = "2", features = ["regex", "ua_generator"] }
 1. `encoding`: Enables handling the content with different encodings like Shift_JIS.
 1. `headers`: Enables the extraction of header information on each retrieved page. Adds a `headers` field to the page struct.
 1. `decentralized_headers`: Enables the extraction of suppressed header information of the decentralized processing of IO.
-This is needed if `headers` is set in both [spider](../spider/README.md) and [spider_worker](../spider_worker/README.md).
+This is needed if `headers` is set in both [spider](../README.md) and [spider_worker](../spider_worker/README.md).
 1. `string_interner_buffer_backend`: Enables the String interning using the buffer backend [default].
 1. `string_interner_string_backend`: Enables the String interning using the string backend.
 1. `string_interner_bucket_backend`: Enables the String interning using the bucket backend.
-1. `spider_cloud`: Use [spider.cloud](https://spider.cloud?utm_source=github&utm_medium=readme&utm_campaign=spider) for anti-bot bypass and proxy rotation.
+1. `spider_cloud`: Runs the crawl through [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=features-flag), which supplies the proxies and the browsers.
 
 ### Decentralization
 
@@ -592,14 +590,9 @@ async fn main() -> Result<(), Error> {
 
 ```
 
-### Blocking
-
-If you need a blocking sync implementation use a version prior to `v1.12.0`.
-
 ### Spider Cloud
 
-Use [spider.cloud](https://spider.cloud?utm_source=github&utm_medium=readme&utm_campaign=spider) for hard-to-crawl pages. Get LLM-ready
-markdown by setting `return_format` to `"markdown"`:
+Use [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=features-cloud) when a crawl needs proxies or hosted browsers. Set `return_format` to `"markdown"` to get markdown back:
 
 ```toml
 [dependencies]
@@ -642,4 +635,4 @@ async fn main() {
 }
 ```
 
-Modes: `Proxy` (default), `Api`, `Fallback`, `Smart` (proxy, then `/scrape` with stealth on bot protection).
+Modes: `Proxy` (default), `Api`, `Fallback`, `Smart` (proxy first, then `/scrape` for the pages the proxy path cannot fetch).
