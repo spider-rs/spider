@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="128" viewBox="0 0 820 128" role="img" aria-label="This crate: over 30,000 pages a second on a local crawl. Spider Cloud: 99.9% of 1,000 URLs returned, 45 ms to first result.">
+<rect width="820" height="128" rx="14" fill="#ffffff"/>
+<line x1="38" y1="0.5" x2="782" y2="0.5" stroke="#d8dee4"/>
+<line x1="38" y1="127.5" x2="782" y2="127.5" stroke="#d8dee4"/>
+<text x="38.0" y="34" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.2" fill="#16a34a">THIS CRATE</text>
+<text x="38.0" y="78" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="38" font-weight="700" letter-spacing="-1" fill="#0b0f0c">30,000+</text>
+<text x="38.0" y="104" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#57606a">pages a second, local crawl</text>
+<text x="298.7" y="34" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.2" fill="#16a34a">SPIDER CLOUD</text>
+<text x="298.7" y="78" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="38" font-weight="700" letter-spacing="-1" fill="#0b0f0c">99.9%</text>
+<text x="298.7" y="104" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#57606a">of 1,000 URLs returned</text>
+<text x="559.3" y="34" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.2" fill="#16a34a">SPIDER CLOUD</text>
+<text x="559.3" y="78" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="38" font-weight="700" letter-spacing="-1" fill="#0b0f0c">45 ms</text>
+<text x="559.3" y="104" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#57606a">to first result</text>
+</svg>

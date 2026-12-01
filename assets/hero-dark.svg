@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="200" viewBox="0 0 820 200" role="img" aria-label="Spider. A web crawler and scraper in Rust. The engine behind Spider Cloud.">
+<rect width="820" height="200" rx="14" fill="#0d1117"/>
+<path d="M500.0 100.0C540.0 100.0 540.0 26.0 580.0 26.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M500.0 100.0C540.0 100.0 540.0 100.0 580.0 100.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M500.0 100.0C540.0 100.0 540.0 174.0 580.0 174.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M580.0 26.0C625.0 26.0 625.0 26.0 670.0 26.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M580.0 26.0C625.0 26.0 625.0 50.7 670.0 50.7" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M580.0 100.0C625.0 100.0 625.0 75.3 670.0 75.3" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M580.0 100.0C625.0 100.0 625.0 100.0 670.0 100.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M580.0 100.0C625.0 100.0 625.0 124.7 670.0 124.7" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M580.0 174.0C625.0 174.0 625.0 149.3 670.0 149.3" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M580.0 174.0C625.0 174.0 625.0 174.0 670.0 174.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 26.0C720.0 26.0 720.0 26.0 770.0 26.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 26.0C720.0 26.0 720.0 38.3 770.0 38.3" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 50.7C720.0 50.7 720.0 50.7 770.0 50.7" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 50.7C720.0 50.7 720.0 63.0 770.0 63.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 75.3C720.0 75.3 720.0 75.3 770.0 75.3" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 75.3C720.0 75.3 720.0 87.7 770.0 87.7" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 100.0C720.0 100.0 720.0 100.0 770.0 100.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 124.7C720.0 124.7 720.0 112.3 770.0 112.3" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 124.7C720.0 124.7 720.0 124.7 770.0 124.7" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 124.7C720.0 124.7 720.0 137.0 770.0 137.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 149.3C720.0 149.3 720.0 149.3 770.0 149.3" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 174.0C720.0 174.0 720.0 161.7 770.0 161.7" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<path d="M670.0 174.0C720.0 174.0 720.0 174.0 770.0 174.0" fill="none" stroke="#30363d" stroke-width="1.25"/>
+<circle cx="500.0" cy="100.0" r="5" fill="#21c45d"/>
+<circle cx="580.0" cy="26.0" r="3.5" fill="#21c45d"/>
+<circle cx="580.0" cy="100.0" r="3.5" fill="#21c45d"/>
+<circle cx="580.0" cy="174.0" r="3.5" fill="#21c45d"/>
+<circle cx="670.0" cy="26.0" r="3.5" fill="#21c45d"/>
+<circle cx="670.0" cy="50.7" r="3.5" fill="#21c45d"/>
+<circle cx="670.0" cy="75.3" r="3.5" fill="#21c45d"/>
+<circle cx="670.0" cy="100.0" r="3.5" fill="#21c45d"/>
+<circle cx="670.0" cy="124.7" r="3.5" fill="#21c45d"/>
+<circle cx="670.0" cy="149.3" r="3.5" fill="#21c45d"/>
+<circle cx="670.0" cy="174.0" r="3.5" fill="#21c45d"/>
+<circle cx="770.0" cy="26.0" r="3.5" fill="#21c45d"/>
+<circle cx="770.0" cy="38.3" r="3.5" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<circle cx="770.0" cy="50.7" r="3.5" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<circle cx="770.0" cy="63.0" r="3.5" fill="#21c45d"/>
+<circle cx="770.0" cy="75.3" r="3.5" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<circle cx="770.0" cy="87.7" r="3.5" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<circle cx="770.0" cy="100.0" r="3.5" fill="#21c45d"/>
+<circle cx="770.0" cy="112.3" r="3.5" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<circle cx="770.0" cy="124.7" r="3.5" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<circle cx="770.0" cy="137.0" r="3.5" fill="#21c45d"/>
+<circle cx="770.0" cy="149.3" r="3.5" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<circle cx="770.0" cy="161.7" r="3.5" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<circle cx="770.0" cy="174.0" r="3.5" fill="#21c45d"/>
+<g transform="translate(36 52) scale(2.1)" fill="#21c45d"><path fill-rule="evenodd" d="M20.646 5.196A2.25 2.25 0 0 0 17.199 2.304L15.447 4.391A4.5 4.5 0 0 1 8.553 4.391L6.801 2.304A2.25 2.25 0 0 0 3.354 5.196L8.697 11.564A4.5 4.5 0 0 1 9.75 14.457L9.75 20.25A2.25 2.25 0 0 0 14.25 20.25L14.25 14.457A4.5 4.5 0 0 1 15.303 11.564L20.646 5.196Z"/></g>
+<text x="100" y="92" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.5" fill="#f0f6fc">Spider</text>
+<text x="38" y="138" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" fill="#9198a1">A web crawler and scraper in Rust.</text>
+<text x="38" y="164" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" fill="#9198a1">The engine behind Spider Cloud.</text>
+</svg>

@@ -1,27 +1,21 @@
-# benches
+# Benches
 
-[![Benches](https://github.com/madeindjs/spider/actions/workflows/bench.yml/badge.svg)](https://github.com/madeindjs/spider/actions/workflows/bench.yml)
+[![Benches](https://github.com/spider-rs/spider/actions/workflows/bench.yml/badge.svg)](https://github.com/spider-rs/spider/actions/workflows/bench.yml)
 
-This folder holds benches comparing cases within the library, and comparing the library against other crawlers.
+Criterion benches for the `spider` crate.
 
-## Initial benchmarks
+| Bench | What it times |
+|---|---|
+| [`crawl.rs`](./crawl.rs) | A full crawl of one site with Spider, 10 samples. It can time three other crawlers against the same site, each switched on by an env var. |
+| [`core.rs`](./core.rs) | Micro-benchmarks of parts inside the crate. |
 
-We have comparisons set against 4 different languages and libs that can be used to crawl a web page.
+## Run them
 
-### Crawl
+```sh
+cargo bench --bench core
+SPIDER_BENCH_URL=http://localhost:3000 cargo bench --bench crawl
+```
 
-How fast can we crawl all pages on a medium sized website. Tests are ordered between the largest to smallest runtimes needed. All examples use the same html selector to gather the pages for a website.
+`SPIDER_BENCH_URL` picks the site to crawl. Point it at a site you serve on the same machine, as [the CI workflow](../.github/workflows/bench.yml) does, so the result measures the crawler and not your network. Set `BENCH_GO_COLLY=true`, `BENCH_NODE_CRAWLER=true` or `BENCH_C_WGET=true` to add the other crawlers. They need Go, Node.js and `wget` installed.
 
-10 samples between each run on `https://spider.cloud`:
-
-1. [Node.js](./node_crawler.rs) - node-crawler
-1. [Go](./go_colly.rs) - Colly
-1. [Rust](./crawl.rs) - Spider
-1. C - wget
-
-## Notes
-
-1. nodejs takes the cpu to 100% when crawling and performance suffers when concurrent.
-1. wget under performs once you account for latency.
-
-You can view the latest [benches here](./BENCHMARKS.md)
+[BENCHMARKS.md](./BENCHMARKS.md) says where published results live.
