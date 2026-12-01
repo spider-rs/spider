@@ -11,8 +11,9 @@ cargo run --release --example local_throughput
 | Date | Machine | Site | Time | Pages a second |
 |---|---|---|---|---|
 | 2026-12-01 | Apple M1 Max, 10 cores, macOS | 10,000 pages of about 4 KB | 0.28 s | 35,700 |
+| 2026-12-01 | Apple M1 Max, 10 cores, macOS | 100,000 pages of about 4 KB | 3.94 s | 25,400 |
 
-That is the median of three runs: 0.280 s, 0.280 s and 0.315 s. `PAGES` sets the size of the site. The server runs in the same process as the crawler, so both share the cores.
+Each row is the median of three runs: 0.280 s, 0.280 s and 0.315 s for the small site, and 3.30 s, 3.94 s and 4.36 s for the large one. The machine was busy with other work during both, so a quiet machine should do better. `PAGES` sets the size of the site and defaults to 100,000. The server runs in the same process as the crawler, so both share the cores, and the last figure the example prints is the number of requests the server answered, which equals the page count when no page is fetched twice.
 
 ## Other benches
 

@@ -5,17 +5,30 @@
 //! The site is a tree of generated HTML pages, about 4 KB each, served by a
 //! small HTTP/1.1 server in this process. Nothing leaves the machine, so the
 //! number measures the crawler and the loopback socket, not a network.
-//! Set `PAGES` to change the size of the site (default 10,000).
+//! Set `PAGES` to change the size of the site (default 100,000).
 extern crate spider;
 
 use spider::website::Website;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-/// Links from each page to its children in the tree.
-const BRANCH: usize = 24;
+/// Requests the server answered with a page. More than the page count means
+/// the crawler fetched some page twice.
+static SERVED: AtomicUsize = AtomicUsize::new(0);
+
+/// Links from each page to its children in the tree. Set `BRANCH` to change it.
+fn branch() -> usize {
+    static BRANCH: OnceLock<usize> = OnceLock::new();
+    *BRANCH.get_or_init(|| {
+        std::env::var("BRANCH")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(24)
+    })
+}
 
 /// Body text shared by every page, so a large site stays small in memory.
 fn filler() -> Vec<u8> {
@@ -35,8 +48,9 @@ fn render(index: usize, total: usize, filler_len: usize) -> Vec<u8> {
     body.push_str("</title></head><body><h1>Page ");
     body.push_str(&index.to_string());
     body.push_str("</h1><nav>");
-    for k in 1..=BRANCH {
-        let child = index * BRANCH + k;
+    let branch = branch();
+    for k in 1..=branch {
+        let child = index * branch + k;
         if child < total {
             body.push_str(&format!("<a href=\"/p/{child}\">Page {child}</a> "));
         }
@@ -86,6 +100,7 @@ async fn serve(mut stream: TcpStream, pages: Arc<Vec<Vec<u8>>>, filler: Arc<Vec<
         response.clear();
         match requested(&buf[..end], pages.len()) {
             Some(index) => {
+                SERVED.fetch_add(1, Ordering::Relaxed);
                 response.extend_from_slice(&pages[index]);
                 response.extend_from_slice(&filler);
             }
@@ -103,7 +118,7 @@ async fn main() {
     let total: usize = std::env::var("PAGES")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(10_000);
+        .unwrap_or(100_000);
 
     let filler = Arc::new(filler());
     let pages: Arc<Vec<Vec<u8>>> =
@@ -125,7 +140,8 @@ async fn main() {
 
     let crawled = website.get_all_links_visited().await.len();
     println!(
-        "crawled {crawled} of {total} pages in {elapsed:.2?}, {:.0} pages a second",
-        crawled as f64 / elapsed.as_secs_f64()
+        "crawled {crawled} of {total} pages in {elapsed:.2?}, {:.0} pages a second, {} requests served",
+        crawled as f64 / elapsed.as_secs_f64(),
+        SERVED.load(Ordering::Relaxed)
     );
 }
