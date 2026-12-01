@@ -402,3 +402,7 @@ required-features = ["spider/sync", "spider/chrome", "spider/chrome_intercept"]
 [[example]]
 name = "mcp_oauth"
 path = "mcp_oauth.rs"
+
+[[example]]
+name = "local_throughput"
+path = "local_throughput.rs"

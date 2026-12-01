@@ -1,12 +1,11 @@
 <p align="center">
-  <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=logo">
-    <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/spider-mark.svg" alt="Spider" width="96" height="96">
+  <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=hero">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/spider-rs/spider/main/assets/hero-dark.svg">
+      <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/hero-light.svg" alt="Spider. A web crawler and scraper in Rust. The engine behind Spider Cloud." width="820">
+    </picture>
   </a>
 </p>
-
-<h1 align="center">Spider</h1>
-
-<p align="center">A web crawler and scraper in Rust. The engine behind <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=pitch">Spider Cloud</a>.</p>
 
 <p align="center">
   <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/v/spider.svg" alt="Crates.io version"></a>
@@ -23,15 +22,15 @@
 </p>
 
 <p align="center">
-  <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof">
+  <a href="https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-dark.svg">
-      <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-light.svg" alt="99.9% of 1,000 URLs returned. 182 pages a second on static pages. 45 ms to first result." width="820">
+      <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-light.svg" alt="This crate: over 30,000 pages a second on a local crawl. Spider Cloud: 99.9% of 1,000 URLs returned, 45 ms to first result." width="820">
     </picture>
   </a>
 </p>
 
-<p align="center"><sub>One client machine calling Spider Cloud, the hosted API that runs this engine, on February 11, 2026. <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof-caption">Every run has its date and method.</a></sub></p>
+<p align="center"><sub>The crate crawled a 10,000 page site on loopback in 0.28 s on an Apple M1 Max. <a href="https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md">Run it yourself.</a> Spider Cloud figures are from a 1,000 URL run on February 11, 2026, <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof-caption">with its method</a>.</sub></p>
 
 ## Quickstart
 
@@ -138,7 +137,7 @@ Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in 
 
 ## Learn more
 
-- [72 runnable examples](https://github.com/spider-rs/spider/tree/main/examples)
+- [73 runnable examples](https://github.com/spider-rs/spider/tree/main/examples)
 - [API docs](https://docs.rs/spider) on docs.rs
 - [Guides](https://spider.cloud/guides/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-guides) for recipes and integrations
 - [Web scraper](https://spider.cloud/web-scraper/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-scraper) to try one page in the browser with no account
