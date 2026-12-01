@@ -95,7 +95,7 @@ let mut website = Website::new("https://example.com")
 | Pages that need JavaScript | Your own Chrome, with the `chrome` feature | Browsers run on Spider's side |
 | Proxies | Bring your own | In every request, exits in 199+ countries |
 | Scale | One machine, or your own `spider_worker` hosts | Managed, nothing to run |
-| Price | Free, MIT licensed | From $0.16 per 1,000 pages on the light tier. Cost varies by site. Unlimited from $40 a month. |
+| Price | Free, MIT licensed | Pay as you go, with cost set by the site and its tier. Unlimited from $40 a month. |
 
 The [open source and cloud comparison](https://spider.cloud/open-source-vs-cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table) has the measured difference, and [pricing](https://spider.cloud/pricing/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table-pricing) has the rates.
 
