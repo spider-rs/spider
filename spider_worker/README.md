@@ -1,12 +1,12 @@
 # Spider Worker
 
-![crate version](https://img.shields.io/crates/v/spider.svg)
+![crate version](https://img.shields.io/crates/v/spider_worker.svg)
 
 A spider worker to decentralize the crawl lifting.
 
 ## Dependencies
 
-This project depends on the [spider](../spider/) crate.
+This project depends on the [spider](../README.md) crate.
 
 ## Usage
 

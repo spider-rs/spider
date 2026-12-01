@@ -1,6 +1,6 @@
 # Spider CLI
 
-![crate version](https://img.shields.io/crates/v/spider.svg)
+![crate version](https://img.shields.io/crates/v/spider_cli.svg)
 
 A fast command-line spider (web crawler) for scraping websites.
 
@@ -8,7 +8,7 @@ A fast command-line spider (web crawler) for scraping websites.
 
 On Linux
 
-- OpenSSL 1.0.1, 1.0.2, 1.1.0, or 1.1.1
+- OpenSSL
 
 Note: install `pkg-config` too, or cargo will not find `openssl`.
 

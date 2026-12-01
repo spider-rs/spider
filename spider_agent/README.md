@@ -276,7 +276,7 @@ let agent = Agent::builder()
 ```
 
 AI routes are disabled by default because they require a paid subscription:
-https://spider.cloud/ai/pricing
+https://spider.cloud/ai/pricing/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=spider-agent
 
 Prompt-driven route orchestration example:
 

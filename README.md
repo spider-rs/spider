@@ -1,65 +1,42 @@
 <p align="center">
-  <a href="https://spider.cloud?utm_source=github&utm_medium=readme&utm_campaign=spider_rs" target="_blank">
-    <img src="assets/spider-mark.png" alt="Spider" width="140" height="140">
+  <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=logo">
+    <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/spider-mark.svg" alt="Spider" width="96" height="96">
   </a>
 </p>
 
 <h1 align="center">Spider</h1>
 
-<p align="center">The fastest web crawler and scraper for Rust.</p>
+<p align="center">A web crawler and scraper in Rust. The engine behind <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=pitch">Spider Cloud</a>.</p>
 
 <p align="center">
-  <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/v/spider.svg" alt="Crates.io"></a>
-  <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/d/spider.svg?label=downloads" alt="Downloads"></a>
+  <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/v/spider.svg" alt="Crates.io version"></a>
+  <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/d/spider.svg?label=downloads" alt="Crates.io downloads"></a>
   <a href="https://docs.rs/spider"><img src="https://docs.rs/spider/badge.svg" alt="Documentation"></a>
-  <a href="https://discord.spider.cloud"><img src="https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-informational" alt="License"></a>
+  <a href="https://github.com/spider-rs/spider/actions/workflows/rust.yml"><img src="https://github.com/spider-rs/spider/actions/workflows/rust.yml/badge.svg" alt="Build status"></a>
 </p>
 
-<h4 align="center">
-  <a href="https://spider.cloud?utm_source=github&utm_medium=readme&utm_campaign=spider_rs">spider.cloud</a> ·
-  <a href="https://spider.cloud/guides?utm_source=github&utm_medium=readme&utm_campaign=spider_rs">Guides</a> ·
+<p align="center">
   <a href="https://docs.rs/spider">Docs</a> ·
-  <a href="./examples/">Examples</a> ·
+  <a href="https://github.com/spider-rs/spider/tree/main/examples">Examples</a> ·
+  <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=nav">Spider Cloud</a> ·
   <a href="https://discord.spider.cloud">Discord</a>
-</h4>
+</p>
 
----
+<p align="center">
+  <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-dark.svg">
+      <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-light.svg" alt="99.9% of 1,000 URLs returned. 74 pages a second. 45 ms to first result on static pages." width="820">
+    </picture>
+  </a>
+</p>
 
-Spider is a concurrency-first crawling engine written in Rust. It streams pages as they arrive, renders JavaScript only on pages that need it, and scales from a single script to a distributed fleet without changing your code. The same engine runs [Spider Cloud](https://spider.cloud?utm_source=github&utm_medium=readme&utm_campaign=spider_rs), so you can prototype locally and move to managed infrastructure with one config change. New to crawling? The [guide to web scraping](https://spider.cloud/web-scraping/?utm_source=github&utm_medium=readme&utm_campaign=sspider-rs) shows what a plain fetch returns and when a page needs a browser, with requests you can repeat.
+<p align="center"><sub>Spider Cloud, which runs this engine, on a 1,000 URL run of February 11, 2026. <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof-caption">Every run has its date and method.</a></sub></p>
 
-## Start in the cloud
+## Quickstart
 
-The hardest part of crawling at scale isn't the code. It's the proxies, headless browsers, and constant anti-bot churn. Spider Cloud runs all of that for you behind the same API.
-
-[**Get a free API key →**](https://spider.cloud?utm_source=github&utm_medium=readme&utm_campaign=spider_rs) (no card required)
-
-```toml
-[dependencies]
-spider = { version = "2", features = ["spider_cloud"] }
-```
-
-```rust
-use spider::configuration::{SpiderCloudConfig, SpiderCloudMode};
-use spider::website::Website;
-
-let cloud = SpiderCloudConfig::new("sk-...")
-    .with_mode(SpiderCloudMode::Smart); // proxy by default, stealth scrape when blocked
-
-let mut website = Website::new("https://example.com")
-    .with_spider_cloud_config(cloud)
-    .build()?;
-```
-
-`Smart` mode routes through proxies first and escalates to a stealth `/scrape` only on pages that fight back, so you pay for bypass only where it's needed.
-
-## Or run it locally
-
-No key, no service. Just the crawler.
-
-```toml
-[dependencies]
-spider = "2"
+```sh
+cargo add spider
 ```
 
 ```rust
@@ -81,66 +58,90 @@ async fn main() {
 }
 ```
 
-Pages stream in as they're fetched. The crawler finds the links, stays inside the limits you set, and stops on its own.
+Spider finds the links, fetches them concurrently and hands you each page the moment it lands. It stops when the site runs out or a limit you set is reached.
 
-## How it works
+## Scale it on Spider Cloud
 
-Spider runs HTTP-first and launches headless Chrome only when a page needs JavaScript. Both the HTTP and Chrome paths stream, so pages come back as they're fetched instead of batching at the end. The same API drives one async task or a distributed worker fleet, and the concurrency model doesn't change between them. Proxies, retries, rate limiting, and stealth are built in.
+A crawl outgrows one machine when it needs proxies and a fleet of browsers. Spider Cloud runs both, and moving to it takes one feature flag and one line.
+
+```toml
+[dependencies]
+spider = { version = "2", features = ["spider_cloud"] }
+```
+
+```rust
+let mut website = Website::new("https://example.com");
+website.with_spider_cloud("YOUR_API_KEY");
+```
+
+[**Get an API key**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=cta) · No card required.
+
+## What runs where
+
+| | The crate, on your machine | Spider Cloud |
+|---|---|---|
+| Crawl, follow links, stream pages | Yes | Yes, same engine |
+| Pages that need JavaScript | Your own Chrome, with the `chrome` feature | Browsers run on Spider's side |
+| Proxies | Bring your own | In every request, exits in 199+ countries |
+| Capacity | Your hardware and network | Spider's |
+| Price | MIT licensed | From $0.16 per 1,000 pages, or Unlimited from $40 a month. Cost varies by site. |
+
+The [open source and cloud comparison](https://spider.cloud/open-source-vs-cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table) has the measured difference, and [pricing](https://spider.cloud/pricing/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table-pricing) has the rates.
 
 ## Install
 
-| You want… | Run |
+| You want | Run |
 |---|---|
 | Rust library | `cargo add spider` |
 | Command-line tool | `cargo install spider_cli` |
 | Node.js package | `npm i @spider-rs/spider-rs` |
 | Python package | `pip install spider_rs` |
-| MCP server (Claude, Cursor, …) | `cargo install spider_mcp` |
-| Managed crawling | [spider.cloud](https://spider.cloud?utm_source=github&utm_medium=readme&utm_campaign=spider_rs) |
+| MCP server | `cargo install spider_mcp` |
 
-## Configuration
+## What it does
 
-Every option has a sensible default, so set only what you need.
+- **HTTP first, Chrome when a page needs it.** `crawl_smart()` fetches over plain HTTP and opens Chrome only for pages that build their content with JavaScript. See [`smart.rs`](https://github.com/spider-rs/spider/blob/main/examples/smart.rs).
+- **Streaming.** `subscribe()` delivers each page as it is fetched, on both the HTTP and the Chrome path. See [`subscribe.rs`](https://github.com/spider-rs/spider/blob/main/examples/subscribe.rs).
+- **Limits you set.** Page count, depth, a budget per path, delay, concurrency, robots.txt, and allow and deny lists by regex or glob.
+- **Scheduled and cached crawls.** Cron schedules, HTTP caching to disk or memory, sitemap discovery and WARC 1.1 output are feature flags.
+- **More than one machine.** The `decentralized` feature moves fetching to `spider_worker` processes on other hosts.
+- **Chrome control.** Screenshots, request interception, ad blocking and remote Chrome over `CHROME_URL`.
 
 ```rust
 let mut website = Website::new("https://example.com")
-    .with_limit(50)                    // concurrent requests
-    .with_depth(10)                    // how deep to follow links
-    .with_delay(500)                   // pause between requests (ms)
+    .with_limit(500)                        // stop after 500 pages
+    .with_depth(10)                         // how far to follow links
+    .with_concurrency_limit(Some(50))       // requests in flight
+    .with_delay(250)                        // pause between requests, in ms
     .with_respect_robots_txt(true)
-    .with_subdomains(true)
-    .with_user_agent(Some("MyBot/1.0"))
-    .with_stealth(true)
     .build()
     .unwrap();
 ```
 
-Full reference in the [`Configuration` docs](https://docs.rs/spider/latest/spider/configuration/struct.Configuration.html).
+Every option is in the [`Configuration` docs](https://docs.rs/spider/latest/spider/configuration/struct.Configuration.html), and every feature flag is in the [features reference](https://github.com/spider-rs/spider/blob/main/docs/features.md).
 
-For JavaScript-heavy sites, enable `features = ["chrome"]` and call `crawl_smart()`. Spider tries HTTP first and only launches Chrome on pages that need it.
+## For AI agents
 
-## Use cases
+Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in with OAuth on the first tool call. To run one yourself, `cargo install spider_mcp`.
 
-Teams use Spider to feed the open web into vector stores for LLM and RAG pipelines, monitor sites for SEO and price changes, export pages as Markdown, JSON, or WARC, and drive headless Chrome for AI browsing agents. There are [50+ runnable examples](./examples/) to start from.
+Coding agents working in this repository should read [`AGENTS.md`](https://github.com/spider-rs/spider/blob/main/AGENTS.md). It has the commands, the crate layout and the patterns that compile.
 
 ## Learn more
 
-- [Guides](https://spider.cloud/guides?utm_source=github&utm_medium=readme&utm_campaign=spider_rs) for recipes and integrations
-- [API docs](https://docs.rs/spider) for every option and method
-- [Web scraper API](https://spider.cloud/web-scraper/?utm_source=github&utm_medium=readme&utm_campaign=spider_rs) to scrape a single page to markdown or JSON without running a crawler
-- [Discord](https://discord.spider.cloud) for questions and ideas
-- [Issues](https://github.com/spider-rs/spider/issues) for bugs and feature requests
-- [Spider Shield](https://spider.cloud/shield/?utm_source=github&utm_medium=readme&utm_campaign=spider_rs), a free firewall app built on the same blocklists as the `firewall` feature
+- [73 runnable examples](https://github.com/spider-rs/spider/tree/main/examples)
+- [API docs](https://docs.rs/spider) on docs.rs
+- [Guides](https://spider.cloud/guides/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-guides) for recipes and integrations
+- [Web scraper](https://spider.cloud/web-scraper/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-scraper) to try one page in the browser with no account
+- [Discord](https://discord.spider.cloud) for questions, and [issues](https://github.com/spider-rs/spider/issues) for bugs
+
+> "Very cool - and impressive speed!"
+>
+> A [Hacker News reader](https://news.ycombinator.com/item?id=42466282) on the launch thread
 
 ## Contributing
 
-PRs welcome. See [`CONTRIBUTING.md`](./CONTRIBUTING.md).
-
-```bash
-cargo test -p spider                  # unit tests
-RUN_LIVE_TESTS=1 cargo test           # live network tests
-```
+Pull requests are welcome. [`CONTRIBUTING.md`](https://github.com/spider-rs/spider/blob/main/CONTRIBUTING.md) covers setup and tests.
 
 ## License
 
-[MIT](./LICENSE).
+[MIT](https://github.com/spider-rs/spider/blob/main/LICENSE)
