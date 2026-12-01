@@ -26,12 +26,12 @@
   <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-dark.svg">
-      <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-light.svg" alt="99.9% of 1,000 URLs returned. 74 pages a second. 45 ms to first result on static pages." width="820">
+      <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-light.svg" alt="99.9% of 1,000 URLs returned. 182 pages a second on static pages. 45 ms to first result." width="820">
     </picture>
   </a>
 </p>
 
-<p align="center"><sub>Measured on Spider Cloud, the hosted API that runs this engine, in one run of 1,000 URLs on February 11, 2026. <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof-caption">Every run has its date and method.</a></sub></p>
+<p align="center"><sub>One client machine calling Spider Cloud, the hosted API that runs this engine, on February 11, 2026. <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof-caption">Every run has its date and method.</a></sub></p>
 
 ## Quickstart
 
@@ -94,7 +94,7 @@ let mut website = Website::new("https://example.com")
 | Crawl, follow links, stream pages | Yes | Yes, same engine |
 | Pages that need JavaScript | Your own Chrome, with the `chrome` feature | Browsers run on Spider's side |
 | Proxies | Bring your own | In every request, exits in 199+ countries |
-| Capacity | Your hardware and network | Spider's |
+| Scale | One machine, or your own `spider_worker` hosts | Managed, nothing to run |
 | Price | Free, MIT licensed | From $0.16 per 1,000 pages on the light tier. Cost varies by site. Unlimited from $40 a month. |
 
 The [open source and cloud comparison](https://spider.cloud/open-source-vs-cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table) has the measured difference, and [pricing](https://spider.cloud/pricing/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table-pricing) has the rates.
@@ -134,7 +134,7 @@ Every option is in the [`Configuration` docs](https://docs.rs/spider/latest/spid
 
 ## For AI agents
 
-Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in with OAuth on the first tool call. The `spider_mcp` crate is the same server for your own machine. Coding agents working in this repository start at [`AGENTS.md`](https://github.com/spider-rs/spider/blob/main/AGENTS.md).
+Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in with OAuth on the first tool call. To run an MCP server on your own machine, install the `spider_mcp` crate. Coding agents working in this repository start at [`AGENTS.md`](https://github.com/spider-rs/spider/blob/main/AGENTS.md).
 
 ## Learn more
 
