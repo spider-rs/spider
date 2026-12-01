@@ -159,21 +159,21 @@ impl DatabaseHandler {
     ///
     /// Sends one query per 500 URLs, so checking a whole crawl frontier costs a
     /// few round trips to the sqlite worker thread instead of one per link. A
-    /// chunk whose query fails is left as it is, the same as
-    /// [`Self::url_exists`], which reports a URL as absent when the lookup
-    /// fails.
-    pub async fn retain_urls_not_stored(
+    /// chunk whose query fails is left as it is, and the return value is
+    /// `false` so the caller can check those URLs one at a time.
+    pub(crate) async fn retain_urls_not_stored(
         &self,
         pool: &SqlitePool,
         urls: &mut HashSet<CaseInsensitiveString>,
-    ) {
+    ) -> bool {
         use sqlx::Row;
         const CHUNK_SIZE: usize = 500;
 
         if urls.is_empty() {
-            return;
+            return true;
         }
 
+        let mut complete = true;
         let mut stored: Vec<CaseInsensitiveString> = Vec::new();
         let candidates: Vec<&str> = urls.iter().map(|url| url.as_ref()).collect();
 
@@ -199,6 +199,7 @@ impl DatabaseHandler {
                     }
                 }
                 Err(e) => {
+                    complete = false;
                     if let Some(db_err) = e.as_database_error() {
                         emit_log(db_err.message());
                     } else {
@@ -213,6 +214,8 @@ impl DatabaseHandler {
         for url in &stored {
             urls.remove(url);
         }
+
+        complete
     }
 
     /// Check if a signature exists (ignore case)
@@ -702,7 +705,7 @@ mod tests {
         stored.insert(CaseInsensitiveString::new("http://retain-test.com/mixed"));
         handler.seed(pool, stored).await.expect("Seeding failed");
 
-        handler.retain_urls_not_stored(pool, &mut urls).await;
+        assert!(handler.retain_urls_not_stored(pool, &mut urls).await);
         assert_eq!(urls, expected);
 
         // Each remaining URL agrees with the single lookup.
@@ -711,7 +714,7 @@ mod tests {
         }
 
         let mut empty = HashSet::new();
-        handler.retain_urls_not_stored(pool, &mut empty).await;
+        assert!(handler.retain_urls_not_stored(pool, &mut empty).await);
         assert!(empty.is_empty());
     }
 

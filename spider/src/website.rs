@@ -1870,8 +1870,9 @@ impl Website {
     /// trip to the sqlite worker thread per link, which the crawl loop had to
     /// await before it could start the next request.
     ///
-    /// Returns `false` and leaves the batch alone when another crawl can write
-    /// to the same database, since its links can land on disk at any moment.
+    /// Returns `false` when the caller still has to check each link against
+    /// disk: another crawl can write to the same database, so its links can
+    /// land on disk at any moment, or a batch lookup failed.
     #[cfg(feature = "disk")]
     pub(crate) async fn prefilter_visited_batch(
         &self,
@@ -1890,7 +1891,7 @@ impl Website {
         links.retain(|link| !self.links_visited.contains(link));
 
         if sqlite.pool_inited() {
-            sqlite
+            return sqlite
                 .retain_urls_not_stored(sqlite.get_db_pool().await, links)
                 .await;
         }
