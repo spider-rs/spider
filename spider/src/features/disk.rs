@@ -155,6 +155,69 @@ impl DatabaseHandler {
         }
     }
 
+    /// Remove from `urls` every URL that is already stored (ignore case).
+    ///
+    /// Sends one query per 500 URLs, so checking a whole crawl frontier costs a
+    /// few round trips to the sqlite worker thread instead of one per link. A
+    /// chunk whose query fails is left as it is, and the return value is
+    /// `false` so the caller can check those URLs one at a time.
+    pub(crate) async fn retain_urls_not_stored(
+        &self,
+        pool: &SqlitePool,
+        urls: &mut HashSet<CaseInsensitiveString>,
+    ) -> bool {
+        use sqlx::Row;
+        const CHUNK_SIZE: usize = 500;
+
+        if urls.is_empty() {
+            return true;
+        }
+
+        let mut complete = true;
+        let mut stored: Vec<CaseInsensitiveString> = Vec::new();
+        let candidates: Vec<&str> = urls.iter().map(|url| url.as_ref()).collect();
+
+        for chunk in candidates.chunks(CHUNK_SIZE) {
+            let mut query = String::with_capacity(48 + chunk.len() * 3);
+            query.push_str("SELECT url FROM resources WHERE url IN (?");
+            for _ in 1..chunk.len() {
+                query.push_str(", ?");
+            }
+            query.push(')');
+
+            let mut statement = sqlx::query(&query);
+            for url in chunk {
+                statement = statement.bind(*url);
+            }
+
+            match statement.fetch_all(pool).await {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Ok(url) = row.try_get::<String, _>("url") {
+                            stored.push(url.into());
+                        }
+                    }
+                }
+                Err(e) => {
+                    complete = false;
+                    if let Some(db_err) = e.as_database_error() {
+                        emit_log(db_err.message());
+                    } else {
+                        emit_log(&format!("A non-database error occurred: {:?}", e));
+                    }
+                }
+            }
+        }
+
+        drop(candidates);
+
+        for url in &stored {
+            urls.remove(url);
+        }
+
+        complete
+    }
+
     /// Check if a signature exists (ignore case)
     pub async fn signature_exists(&self, pool: &SqlitePool, signature_to_check: u64) -> bool {
         match sqlx::query("SELECT 1 FROM signatures WHERE url = ? LIMIT 1")
@@ -617,6 +680,42 @@ mod tests {
             handler.url_exists(pool, &url2).await,
             "URL check should be case-insensitive."
         );
+    }
+
+    #[tokio::test]
+    async fn test_retain_urls_not_stored() {
+        let handler = DatabaseHandler::new(&Some("retain-test.com".into()));
+        let pool = handler.get_db_pool().await;
+
+        // More than one chunk of 500, with every third URL stored.
+        let mut urls = HashSet::new();
+        let mut expected = HashSet::new();
+        let mut stored = HashSet::new();
+        for i in 0..1203 {
+            let url = CaseInsensitiveString::new(&format!("http://retain-test.com/p/{i}"));
+            if i % 3 == 0 {
+                stored.insert(url.clone());
+            } else {
+                expected.insert(url.clone());
+            }
+            urls.insert(url);
+        }
+        // A stored URL that differs only by case must be removed as well.
+        urls.insert(CaseInsensitiveString::new("http://RETAIN-test.com/Mixed"));
+        stored.insert(CaseInsensitiveString::new("http://retain-test.com/mixed"));
+        handler.seed(pool, stored).await.expect("Seeding failed");
+
+        assert!(handler.retain_urls_not_stored(pool, &mut urls).await);
+        assert_eq!(urls, expected);
+
+        // Each remaining URL agrees with the single lookup.
+        for url in urls.iter().take(20) {
+            assert!(!handler.url_exists(pool, url).await);
+        }
+
+        let mut empty = HashSet::new();
+        assert!(handler.retain_urls_not_stored(pool, &mut empty).await);
+        assert!(empty.is_empty());
     }
 
     #[tokio::test]

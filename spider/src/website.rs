@@ -1529,6 +1529,10 @@ pub struct Website {
     /// Configure sqlite on start
     #[cfg(feature = "disk")]
     enable_sqlite: bool,
+    /// The disk handler came from [`Website::setup_shared_db`], so another
+    /// crawl may write to it while this one runs.
+    #[cfg(feature = "disk")]
+    sqlite_external: bool,
     /// Was the setup already configured for sync sendable thread use?
     send_configured: bool,
     /// The website requires javascript to load. This will be sent as a hint when http request.
@@ -1733,7 +1737,8 @@ impl Website {
     #[cfg(feature = "disk")]
     /// Setup the sqlist usage.
     pub fn setup_shared_db(&mut self, db: Box<DatabaseHandler>) {
-        self.sqlite = Some(db)
+        self.sqlite = Some(db);
+        self.sqlite_external = true;
     }
 
     #[cfg(feature = "disk")]
@@ -1851,6 +1856,56 @@ impl Website {
     /// Check if URL exists (ignore case). This does nothing with `disk` flag enabled.
     #[cfg(not(feature = "disk"))]
     pub async fn is_allowed_disk(&self, _url_to_check: &str) -> bool {
+        true
+    }
+
+    /// Remove the links of a frontier batch that were already visited, in memory
+    /// or on disk, before the batch is crawled.
+    ///
+    /// Returns `true` when the per-link [`Self::is_allowed_disk`] check can be
+    /// skipped for this batch. A batch holds each link once, and while it is
+    /// crawled only its own links are added to the visited set, so a link that
+    /// is absent from memory and disk now is still absent from disk when its
+    /// turn comes. Checking the whole batch in a few queries replaces one round
+    /// trip to the sqlite worker thread per link, which the crawl loop had to
+    /// await before it could start the next request.
+    ///
+    /// Returns `false` when the caller still has to check each link against
+    /// disk: another crawl can write to the same database, so its links can
+    /// land on disk at any moment, or a batch lookup failed.
+    #[cfg(feature = "disk")]
+    pub(crate) async fn prefilter_visited_batch(
+        &self,
+        links: &mut HashSet<CaseInsensitiveString>,
+    ) -> bool {
+        let Some(sqlite) = &self.sqlite else {
+            return true;
+        };
+
+        if self.configuration.shared || self.sqlite_external {
+            return false;
+        }
+
+        // A seed during the batch moves the in-memory set to disk, so links
+        // that are visited in memory have to leave the batch now as well.
+        links.retain(|link| !self.links_visited.contains(link));
+
+        if sqlite.pool_inited() {
+            return sqlite
+                .retain_urls_not_stored(sqlite.get_db_pool().await, links)
+                .await;
+        }
+
+        true
+    }
+
+    /// Remove the links of a frontier batch that were already visited. This does
+    /// nothing without the `disk` flag enabled.
+    #[cfg(not(feature = "disk"))]
+    pub(crate) async fn prefilter_visited_batch(
+        &self,
+        _links: &mut HashSet<CaseInsensitiveString>,
+    ) -> bool {
         true
     }
 
@@ -8460,6 +8515,9 @@ impl Website {
                 #[cfg(all(feature = "agent", feature = "serde"))]
                 self.apply_url_prefilter(&mut links).await;
 
+                // One disk lookup for the batch instead of one per link.
+                let check_disk_per_link = !self.prefilter_visited_batch(&mut links).await;
+
                 let mut stream = tokio_stream::iter(std::mem::take(&mut links));
 
                 loop {
@@ -8485,7 +8543,9 @@ impl Website {
                                 break;
                             }
 
-                            if allowed.eq(&ProcessLinkStatus::Blocked) || !self.is_allowed_disk(&link).await {
+                            if allowed.eq(&ProcessLinkStatus::Blocked)
+                                || (check_disk_per_link && !self.is_allowed_disk(&link).await)
+                            {
                                 continue;
                             }
 
@@ -18920,6 +18980,45 @@ async fn chrome_cookie_jar_is_opt_in() {
     website.with_chrome_cookie_jar(true);
     let _ = website.setup().await;
     assert!(website.configuration.session_jar.0.is_some());
+}
+
+#[cfg(feature = "disk")]
+#[tokio::test]
+async fn prefilter_visited_batch_drops_memory_and_disk_links() {
+    let on_disk = CaseInsensitiveString::new("http://prefilter-batch.test/disk");
+    let in_memory = CaseInsensitiveString::new("http://prefilter-batch.test/memory");
+    let fresh = CaseInsensitiveString::new("http://prefilter-batch.test/fresh");
+    let batch = || -> HashSet<CaseInsensitiveString> {
+        [on_disk.clone(), in_memory.clone(), fresh.clone()]
+            .into_iter()
+            .collect()
+    };
+
+    let mut website = Website::new("http://prefilter-batch.test/");
+    website.setup_disk();
+    website.insert_url_disk(&on_disk).await;
+    website.links_visited.insert(in_memory.clone());
+
+    let mut links = batch();
+    assert!(website.prefilter_visited_batch(&mut links).await);
+    assert_eq!(links, [fresh.clone()].into_iter().collect());
+
+    // Another crawl can write to a shared database at any time, so the batch
+    // is left alone and the per-link check stays on.
+    let mut shared = Website::new("http://prefilter-batch-shared.test/");
+    shared.with_shared_state(true);
+    shared.setup_disk();
+    shared.links_visited.insert(in_memory.clone());
+    let mut links = batch();
+    assert!(!shared.prefilter_visited_batch(&mut links).await);
+    assert_eq!(links, batch());
+
+    let mut external = Website::new("http://prefilter-batch-external.test/");
+    let db = external.setup_database_handler();
+    external.setup_shared_db(db);
+    let mut links = batch();
+    assert!(!external.prefilter_visited_batch(&mut links).await);
+    assert_eq!(links, batch());
 }
 
 #[cfg(test)]

@@ -30,7 +30,7 @@
   </a>
 </p>
 
-<p align="center"><sub>The crate crawled a 10,000 page site on loopback in 0.28 s on an Apple M1 Max. <a href="https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md">Run it yourself.</a> Spider Cloud figures are from a 1,000 URL run on February 11, 2026, <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof-caption">with its method</a>.</sub></p>
+<p align="center"><sub>The crate crawled 10,000 pages on loopback in 0.28 s, and 100,000 in 3.9 s, on an Apple M1 Max. <a href="https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md">Run it yourself.</a> Spider Cloud figures are from a 1,000 URL run on February 11, 2026, <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof-caption">with its method</a>.</sub></p>
 
 ## Quickstart
 
