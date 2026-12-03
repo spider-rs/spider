@@ -1,6 +1,6 @@
 [package]
 name = "spider"
-version = "2.54.3"
+version = "2.54.4"
 authors = ["j-mendez <jeff@spider.cloud>"]
 description = "A web crawler and scraper in Rust. The engine behind Spider Cloud."
 repository = "https://github.com/spider-rs/spider"
@@ -140,11 +140,11 @@ features = ["serde", "headers", "dynamic-versions"]
 
 [dependencies.spider_agent_types]
 path = "../spider_agent_types"
-version = "2.54.3"
+version = "2.54.4"
 
 [dependencies.spider_agent]
 path = "../spider_agent"
-version = "2.54.3"
+version = "2.54.4"
 optional = true
 default-features = false
 

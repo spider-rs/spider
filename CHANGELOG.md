@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v2.54.4
+
+1. fix(crawl): a crawl sends each page once. Two `Website`s sharing one sqlite handler through `setup_shared_db` could both admit a link. A redirect target was never marked visited, so a link to it fetched and sent it again. The sitemap passes ignored the visited set on disk. `setup()` emptied a shared table. Links routed to disk with no database were dropped. `on_link_find` rewrote URLs after admission (#469, #470).
+1. fix(crawl): a crawl fetches each URL from the origin once. A same-host redirect hop is admitted like a link before it is followed, so a target already visited is not downloaded again. The sitemap pass no longer probes `/` when the root was already read. The start URL is claimed once on a shared database. Pages behind a redirect still arrive under `with_limit` and `with_depth`, a stopped redirect is never retried or stored in the HTTP cache, and a redirect to the same URL is followed as before (#471).
+1. perf(disk): a crawl batch is checked against sqlite in one pass (#468).
+1. chore(deps): `cookie` 0.18.2 to 0.18.3 (RUSTSEC-2026-0594).
+
 ## v2.54.3
 
 1. fix(website): a crawl no longer ends while links of the current batch still wait for a permit. With `with_concurrency_limit(Some(1))`, or with a shared semaphore that other crawls held, the crawl stopped after the first page that added no new link and dropped the rest of the batch (#460, #461). The fix covers every crawl loop: HTTP, HTTP send, cmd, Chrome, Chrome send, smart and WebDriver.
