@@ -13163,7 +13163,9 @@ impl Website {
                         Some(result) = set.join_next(), if !set.is_empty() => {
                             if let Ok(res) = result {
                                 match res {
-                                    Some(page) => {
+                                    // A redirected page is sent only when its final
+                                    // URL was not visited yet.
+                                    Some(page) => if self.admit_redirect_target(&page).await {
                                         if let Some(signature) = page.signature {
                                             if self.is_signature_allowed(signature).await {
                                                 if let Some(mut links) = page.page_links.clone() {
@@ -13216,31 +13218,38 @@ impl Website {
                     if let Ok(res) = result {
                         match res {
                             Some(page) => {
-                                if let Some(signature) = page.signature {
-                                    if self.is_signature_allowed(signature).await {
+                                if self.admit_redirect_target(&page).await {
+                                    if let Some(signature) = page.signature {
+                                        if self.is_signature_allowed(signature).await {
+                                            if let Some(mut links) = page.page_links.clone() {
+                                                self.dequeue(
+                                                    &mut q,
+                                                    &mut links,
+                                                    &mut exceeded_budget,
+                                                )
+                                                .await;
+                                                self.extra_links_extend(*links)
+                                            }
+                                            self.insert_signature(signature).await;
+                                            channel_send_page(&shared.0, page.clone(), &shared.1)
+                                                .await;
+                                            if scrape || persist_links {
+                                                if let Some(p) = self.pages.as_mut() {
+                                                    push_page_capped(p, page);
+                                                }
+                                            }
+                                        }
+                                    } else {
                                         if let Some(mut links) = page.page_links.clone() {
                                             self.dequeue(&mut q, &mut links, &mut exceeded_budget)
                                                 .await;
                                             self.extra_links_extend(*links)
                                         }
-                                        self.insert_signature(signature).await;
                                         channel_send_page(&shared.0, page.clone(), &shared.1).await;
                                         if scrape || persist_links {
                                             if let Some(p) = self.pages.as_mut() {
                                                 push_page_capped(p, page);
                                             }
-                                        }
-                                    }
-                                } else {
-                                    if let Some(mut links) = page.page_links.clone() {
-                                        self.dequeue(&mut q, &mut links, &mut exceeded_budget)
-                                            .await;
-                                        self.extra_links_extend(*links)
-                                    }
-                                    channel_send_page(&shared.0, page.clone(), &shared.1).await;
-                                    if scrape || persist_links {
-                                        if let Some(p) = self.pages.as_mut() {
-                                            push_page_capped(p, page);
                                         }
                                     }
                                 }
