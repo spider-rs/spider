@@ -256,6 +256,15 @@ impl DatabaseHandler {
         .map(|done| done.rows_affected() == 1)
     }
 
+    /// Remove a stored URL (ignore case), so a later crawl can store it again.
+    pub async fn delete_url(&self, pool: &SqlitePool, url: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM resources WHERE url = ?1")
+            .bind(url)
+            .execute(pool)
+            .await
+            .map(|_| ())
+    }
+
     /// Insert a new URL if it doesn't exist. Returns `true` when this call
     /// stored it, and also when the database could not be reached, so a
     /// storage error never drops a link.
