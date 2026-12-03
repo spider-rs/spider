@@ -237,19 +237,38 @@ impl DatabaseHandler {
         }
     }
 
-    /// Insert a new URL if it doesn't exist
-    pub async fn insert_url(&self, pool: &SqlitePool, new_url: &str) {
-        if !self.url_exists(pool, new_url).await {
-            if let Err(e) = sqlx::query("INSERT INTO resources (url) VALUES (?)")
-                .bind(new_url)
-                .execute(pool)
-                .await
-            {
+    /// Store a URL unless it is already stored (ignore case).
+    ///
+    /// The check and the insert are one statement, so two crawls that share
+    /// this database cannot both store the same URL. Returns `Ok(true)` only
+    /// for the call that stored it.
+    pub async fn try_insert_url(
+        &self,
+        pool: &SqlitePool,
+        new_url: &str,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO resources (url) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM resources WHERE url = ?1)",
+        )
+        .bind(new_url)
+        .execute(pool)
+        .await
+        .map(|done| done.rows_affected() == 1)
+    }
+
+    /// Insert a new URL if it doesn't exist. Returns `true` when this call
+    /// stored it, and also when the database could not be reached, so a
+    /// storage error never drops a link.
+    pub async fn insert_url(&self, pool: &SqlitePool, new_url: &str) -> bool {
+        match self.try_insert_url(pool, new_url).await {
+            Ok(stored) => stored,
+            Err(e) => {
                 if let Some(db_err) = e.as_database_error() {
                     emit_log(db_err.message());
                 } else {
                     emit_log(&format!("A non-database error occurred: {:?}", e));
                 }
+                true
             }
         }
     }
@@ -666,6 +685,37 @@ mod tests {
             handler.url_exists(pool, &new_url).await,
             "URL should exist after insertion."
         );
+    }
+
+    #[tokio::test]
+    async fn test_try_insert_url_stores_once() {
+        let handler = DatabaseHandler::new(&Some("insert-once.com".into()));
+        let pool = handler.get_db_pool().await;
+        let url = "http://insert-once.com/a";
+
+        // Many concurrent writers on one pool: exactly one stores the URL.
+        let mut set = tokio::task::JoinSet::new();
+        for _ in 0..16 {
+            let mut handler = handler.clone();
+            // Only the original handler removes the database file.
+            handler.persist = true;
+            let pool = pool.clone();
+            set.spawn(async move { handler.try_insert_url(&pool, url).await });
+        }
+        let mut stored = 0;
+        while let Some(result) = set.join_next().await {
+            if matches!(result, Ok(Ok(true))) {
+                stored += 1;
+            }
+        }
+        assert_eq!(stored, 1);
+
+        // A case variant is the same URL.
+        assert!(!handler
+            .try_insert_url(pool, "HTTP://INSERT-ONCE.com/a")
+            .await
+            .unwrap());
+        assert_eq!(DatabaseHandler::count_records(pool).await.unwrap(), 1);
     }
 
     #[tokio::test]

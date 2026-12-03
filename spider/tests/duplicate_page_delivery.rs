@@ -1,0 +1,446 @@
+//! Each page a crawl finds must reach the subscriber once, counted by its
+//! final URL.
+//!
+//! The site is served by a local HTTP proxy under the name `dup.test`. A
+//! redirect to a loopback address is refused by the redirect guard, so the
+//! crawl addresses a named host and the proxy answers for it.
+//!
+//! Every test sets `LINKS_VISITED_MEMORY_LIMIT` to 4, so the visited set
+//! moves to disk after a few pages.
+#![cfg(all(feature = "disk", feature = "sitemap"))]
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::Once;
+use std::time::Duration;
+
+use spider::website::Website;
+
+const HOST: &str = "http://dup.test";
+
+/// A response from the test site: status, `Location` header, body.
+type Reply = (u16, Option<String>, String);
+
+fn init() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| std::env::set_var("LINKS_VISITED_MEMORY_LIMIT", "4"));
+}
+
+fn html(links: &[String]) -> Reply {
+    let anchors: String = links
+        .iter()
+        .map(|href| format!("<a href=\"{href}\">{href}</a>"))
+        .collect();
+    (
+        200,
+        None,
+        format!("<html><head><title>t</title></head><body>{anchors}</body></html>"),
+    )
+}
+
+fn redirect(to: &str) -> Reply {
+    (302, Some(to.to_string()), String::new())
+}
+
+fn not_found() -> Reply {
+    (404, None, "not found".to_string())
+}
+
+fn sitemap(paths: &[&str]) -> Reply {
+    let urls: String = paths
+        .iter()
+        .map(|path| format!("<url><loc>{HOST}{path}</loc></url>"))
+        .collect();
+    (
+        200,
+        None,
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+             <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">{urls}</urlset>"
+        ),
+    )
+}
+
+/// Pages `/p0` to `/p{count - 1}`, each linking to all of them.
+fn mesh(count: usize) -> Vec<String> {
+    (0..count).map(|i| format!("/p{i}")).collect()
+}
+
+/// Starts a local HTTP proxy that serves `route` for every path of
+/// `dup.test`. Returns the proxy URL.
+fn start_site(route: fn(&str) -> Reply) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            std::thread::spawn(move || {
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => request.extend_from_slice(&buf[..read]),
+                    }
+                }
+                let request = String::from_utf8_lossy(&request);
+                // A proxy request names the absolute URL.
+                let target = request.split_whitespace().nth(1).unwrap_or("/");
+                let path = match target.split_once("://") {
+                    Some((_, rest)) => rest.find('/').map_or("/", |at| &rest[at..]),
+                    None => target,
+                };
+                let (status, location, body) = route(path);
+                let reason = match status {
+                    200 => "OK",
+                    302 => "Found",
+                    _ => "Not Found",
+                };
+                let content_type = if body.starts_with("<?xml") {
+                    "application/xml"
+                } else {
+                    "text/html"
+                };
+                let location = location
+                    .map(|to| format!("Location: {to}\r\n"))
+                    .unwrap_or_default();
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            });
+        }
+    });
+
+    format!("http://127.0.0.1:{port}")
+}
+
+fn website(start: &str, proxy: &str) -> Website {
+    let mut website = Website::new(start);
+    website
+        .with_proxies(Some(vec![proxy.to_string()]))
+        .with_request_timeout(Some(Duration::from_secs(10)));
+    website
+}
+
+/// Collects the final URL of every page the website sends.
+fn collect(website: &mut Website) -> tokio::task::JoinHandle<Vec<String>> {
+    let mut rx = website.subscribe(16_384);
+    tokio::spawn(async move {
+        let mut urls = Vec::new();
+        loop {
+            match rx.recv().await {
+                Ok(page) => urls.push(page.get_url_final().to_string()),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+        urls
+    })
+}
+
+/// Runs a crawl with an upper bound, since a crawl that re-admits pages
+/// can run forever.
+async fn bounded<F: std::future::Future<Output = ()>>(crawl: F) {
+    let _ = tokio::time::timeout(Duration::from_secs(60), crawl).await;
+}
+
+fn assert_each_once(urls: &[String], expected: &[&str]) {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for url in urls {
+        *counts.entry(url.as_str()).or_default() += 1;
+    }
+    let repeated: Vec<_> = counts.iter().filter(|(_, n)| **n > 1).collect();
+    assert!(
+        repeated.is_empty(),
+        "pages sent more than once: {repeated:?}"
+    );
+    for path in expected {
+        let url = format!("{HOST}{path}");
+        assert!(
+            counts.contains_key(url.as_str()),
+            "{url} never sent: {counts:?}"
+        );
+    }
+}
+
+fn redirect_site(path: &str) -> Reply {
+    match path {
+        "/" => html(&["/a".into(), "/b".into(), "/c".into()]),
+        "/a" | "/b" => redirect("/c"),
+        "/c" => html(&["/".into()]),
+        _ => not_found(),
+    }
+}
+
+/// `/a` and `/b` redirect to `/c`, and `/` links to all three. The page at
+/// `/c` was sent once for the link and once for each redirect.
+#[tokio::test]
+async fn a_redirect_target_is_sent_once() {
+    init();
+    let proxy = start_site(redirect_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/c"]);
+}
+
+fn start_site_routes(path: &str) -> Reply {
+    match path {
+        "/" => html(&["/".into(), "/about".into()]),
+        "/about" => html(&["/".into(), "/home".into()]),
+        "/start" => redirect("/home"),
+        "/home" => html(&["/home".into(), "/start".into(), "/about".into()]),
+        _ => not_found(),
+    }
+}
+
+/// A start URL typed without the trailing slash, and a start URL that
+/// redirects. A link back to the start page fetched and sent it again.
+#[tokio::test]
+async fn the_start_page_is_sent_once() {
+    init();
+    let proxy = start_site(start_site_routes);
+
+    let mut website = website(HOST, &proxy);
+    website.with_ignore_sitemap(true);
+    let pages = collect(&mut website);
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+    assert_each_once(&pages.await.unwrap(), &["/", "/about"]);
+
+    let mut website = self::website(&format!("{HOST}/start"), &proxy);
+    website.with_ignore_sitemap(true);
+    let pages = collect(&mut website);
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+    assert_each_once(&pages.await.unwrap(), &["/home", "/about"]);
+}
+
+fn shared_site(path: &str) -> Reply {
+    match path {
+        "/seed-a" | "/seed-b" => html(&mesh(40)),
+        p if p.starts_with("/p") => html(&mesh(40)),
+        _ => not_found(),
+    }
+}
+
+/// Two websites that share one database through `setup_shared_db`, and the
+/// path of that database.
+async fn shared_pair(proxy: &str) -> (Website, Website, String) {
+    let mut first = website(&format!("{HOST}/seed-a"), proxy);
+    let mut second = website(&format!("{HOST}/seed-b"), proxy);
+    let mut db = first.setup_database_handler();
+    // Both websites hold a copy of the handler, so neither removes the file
+    // on drop. The test removes it.
+    db.set_persisted(true);
+    // Open the pool before copying the handler, so both copies use it.
+    db.get_db_pool().await;
+    let db_path = spider::features::disk::get_db_path(&db.crawl_id);
+    second.setup_shared_db(Box::new((*db).clone()));
+    first.setup_shared_db(db);
+    for website in [&mut first, &mut second] {
+        website.with_shared_state(true).with_ignore_sitemap(true);
+    }
+    (first, second, db_path)
+}
+
+/// Two websites crawl at the same time and share one database. Each
+/// checked the database and then stored the link in two steps, so both
+/// could admit the same link. The race depends on timing, so the test runs
+/// several rounds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shared_database_admits_a_link_once() {
+    init();
+    let proxy = start_site(shared_site);
+
+    for _ in 0..5 {
+        let (mut first, mut second, db_path) = shared_pair(&proxy).await;
+        let first_pages = collect(&mut first);
+        let second_pages = collect(&mut second);
+
+        bounded(async {
+            tokio::join!(first.crawl_raw(), second.crawl_raw());
+        })
+        .await;
+        first.unsubscribe();
+        second.unsubscribe();
+        let _ = std::fs::remove_file(db_path);
+
+        let mut urls = first_pages.await.unwrap();
+        urls.extend(second_pages.await.unwrap());
+        let expected: Vec<String> = mesh(40);
+        let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+        assert_each_once(&urls, &expected);
+    }
+}
+
+/// The second of two websites that share a database starts after the
+/// first one finished. Its setup emptied the shared table, so it crawled
+/// and sent every page again.
+#[tokio::test]
+async fn a_second_crawl_keeps_the_shared_database() {
+    init();
+    let proxy = start_site(shared_site);
+    let (mut first, mut second, db_path) = shared_pair(&proxy).await;
+    let first_pages = collect(&mut first);
+    let second_pages = collect(&mut second);
+
+    bounded(first.crawl_raw()).await;
+    bounded(second.crawl_raw()).await;
+    first.unsubscribe();
+    second.unsubscribe();
+    let _ = std::fs::remove_file(db_path);
+
+    let mut urls = first_pages.await.unwrap();
+    urls.extend(second_pages.await.unwrap());
+    let expected: Vec<String> = mesh(40);
+    let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+    assert_each_once(&urls, &expected);
+}
+
+fn sitemap_site(path: &str) -> Reply {
+    match path {
+        "/" => html(&mesh(10)),
+        "/sitemap.xml" => sitemap(&[
+            "/", "/p0", "/p1", "/p2", "/p3", "/p4", "/p5", "/p6", "/p7", "/p8", "/p9", "/extra",
+        ]),
+        "/extra" => html(&[]),
+        p if p.starts_with("/p") => html(&mesh(10)),
+        _ => not_found(),
+    }
+}
+
+/// The sitemap pass after a link crawl, with the visited set on disk. It
+/// checked only the links in memory, so it fetched and sent the pages the
+/// link crawl had sent.
+#[tokio::test]
+async fn the_sitemap_pass_skips_pages_already_sent() {
+    init();
+    let proxy = start_site(sitemap_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/p0", "/p9", "/extra"]);
+}
+
+fn sitemap_redirect_site(path: &str) -> Reply {
+    match path {
+        "/sitemap.xml" => sitemap(&["/r1", "/r2", "/c"]),
+        "/r1" | "/r2" => redirect("/c"),
+        "/c" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// Sitemap entries that redirect to a page the sitemap also lists.
+#[tokio::test]
+async fn a_sitemap_redirect_target_is_sent_once() {
+    init();
+    let proxy = start_site(sitemap_redirect_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_sitemap()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/c"]);
+}
+
+fn mesh_site(path: &str) -> Reply {
+    match path {
+        "/" => html(&mesh(12)),
+        p if p.starts_with("/p") => html(&mesh(12)),
+        _ => not_found(),
+    }
+}
+
+/// No database, and more visited links than the memory limit. The links
+/// past the limit were routed to a database that did not exist and lost,
+/// so the crawl admitted them again and again.
+#[tokio::test]
+async fn links_past_the_memory_limit_without_a_database_are_kept() {
+    init();
+    let proxy = start_site(mesh_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_sqlite(false).with_ignore_sitemap(true);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/p0", "/p11"]);
+}
+
+/// `crawl_raw_send` crawls on a clone of the website. It checked the
+/// database of the original but stored links in the clone's, so links the
+/// clone had moved to disk were admitted again.
+#[tokio::test]
+async fn crawl_raw_send_checks_the_database_it_writes() {
+    init();
+    let proxy = start_site(mesh_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true);
+    website.configure_setup().await;
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw_send(None)).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/p0", "/p11"]);
+}
+
+fn rewrite_site(path: &str) -> Reply {
+    match path {
+        "/" => html(&["/x?ref=1".into(), "/x?ref=2".into()]),
+        "/x" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// `on_link_find` maps two links to one URL. The crawl admitted both
+/// links before the rewrite, so it fetched and sent that URL twice.
+#[tokio::test]
+async fn links_rewritten_to_one_url_are_sent_once() {
+    init();
+    let proxy = start_site(rewrite_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true);
+    website.set_on_link_find(|link, html| {
+        let url = link
+            .inner()
+            .split('?')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        (url.into(), html)
+    });
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/x"]);
+}
+
+/// A signature already stored is not allowed again.
+#[tokio::test]
+async fn a_stored_signature_is_not_allowed() {
+    init();
+    let mut website = Website::new(&format!("{HOST}/"));
+    website.insert_signature(42).await;
+    assert!(!website.is_signature_allowed(42).await);
+    assert!(website.is_signature_allowed(7).await);
+}
