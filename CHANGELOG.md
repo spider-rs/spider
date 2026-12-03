@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v2.54.5
+
+1. fix(crawl): a redirect the redirect policy refuses is not retried. A 301 to a blocked address or past `with_redirect_limit` returned 599, which counts as retryable, so the origin URL was fetched again on every retry and never sent. It now returns 310, the status a redirect loop already uses, and the origin is fetched once. A 503 is still retried (#475).
+
 ## v2.54.4
 
 1. fix(crawl): a crawl sends each page once. Two `Website`s sharing one sqlite handler through `setup_shared_db` could both admit a link. A redirect target was never marked visited, so a link to it fetched and sent it again. The sitemap passes ignored the visited set on disk. `setup()` emptied a shared table. Links routed to disk with no database were dropped. `on_link_find` rewrote URLs after admission (#469, #470).
