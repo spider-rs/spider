@@ -944,6 +944,7 @@ async fn the_root_sitemap_link_is_used_without_fetching_the_root_again() {
     assert_fetched_once(&hits, &["/", "/maps/site.xml", "/s"]);
 }
 
+#[cfg(feature = "cache")]
 fn permanent_redirect_site(path: &str, _: usize) -> Reply {
     match path {
         "/" => html(&["/a".into()]),
@@ -988,4 +989,165 @@ async fn a_cached_crawl_never_sends_a_stopped_redirect() {
         );
         assert_reached(&pages, "/a", "/c");
     }
+}
+
+fn wide_redirect_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&mesh(50)),
+        p if p.starts_with("/p") && p.ends_with('/') => html(&[]),
+        p if p.starts_with("/p") => (301, Some(format!("{p}/")), String::new()),
+        _ => not_found(),
+    }
+}
+
+/// When the page limit stops the crawl, the links it already charged still
+/// get their redirect targets fetched: the crawl delivers as many pages as
+/// the limit allows, each reached once.
+#[tokio::test]
+async fn the_page_limit_keeps_the_redirects_it_charged() {
+    init();
+    let (proxy, hits) = start_counted_site(wide_redirect_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true).with_limit(10);
+    let pages = collect_pages(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    let pages = pages.await.unwrap();
+    assert_eq!(pages.len(), 10, "{pages:?}");
+    let counts = hits.lock().unwrap().clone();
+    let mut targets = 0;
+    for i in 0..50 {
+        let origin = counts.get(&format!("/p{i}")).copied().unwrap_or_default();
+        let target = counts.get(&format!("/p{i}/")).copied().unwrap_or_default();
+        assert!(origin <= 1 && target == origin, "/p{i}: {counts:?}");
+        targets += target;
+        if target == 1 {
+            assert_reached(&pages, &format!("/p{i}"), &format!("/p{i}/"));
+        }
+    }
+    assert_eq!(targets, 9, "{counts:?}");
+}
+
+fn redirect_with_body_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/a".into()]),
+        "/a" => (
+            301,
+            Some("/c".to_string()),
+            "<html><body>Moved to /c</body></html>".to_string(),
+        ),
+        "/c" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A redirect the crawl stopped at is a finished fetch, even when it has a
+/// body: it is not retried.
+#[tokio::test]
+async fn a_stopped_redirect_with_a_body_is_not_retried() {
+    init();
+    let (proxy, hits) = start_counted_site(redirect_with_body_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true).with_retry(3);
+    let pages = collect_pages(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_reached(&pages.await.unwrap(), "/a", "/c");
+    assert_fetched_once(&hits, &["/", "/a", "/c"]);
+}
+
+fn self_redirect_site(path: &str, before: usize) -> Reply {
+    match path {
+        "/" => html(&["/a".into()]),
+        // Sets a cookie on the first visit and sends the client back.
+        "/a" if before == 0 => redirect("/a"),
+        "/a" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A page that redirects to itself is followed within the fetch, as
+/// before, instead of being dropped as visited.
+#[tokio::test]
+async fn a_redirect_to_itself_is_followed() {
+    init();
+    let (proxy, hits) = start_counted_site(self_redirect_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true);
+    let pages = collect_pages(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    let pages = pages.await.unwrap();
+    assert!(
+        pages
+            .iter()
+            .any(|(url, _, status)| *url == format!("{HOST}/a") && *status == 200),
+        "{pages:?}"
+    );
+    assert_eq!(hits_of(&hits, "/a"), 2);
+}
+
+fn busy_root_site(path: &str, before: usize) -> Reply {
+    match path {
+        "/" if before == 0 => (503, None, "<html><body>busy</body></html>".to_string()),
+        "/" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A start page given without its trailing slash that answers 503 releases
+/// every spelling it stored, so a sibling starting at the other spelling
+/// fetches it.
+#[tokio::test]
+async fn a_released_start_url_frees_each_spelling() {
+    init();
+    let (proxy, hits) = start_counted_site(busy_root_site);
+    let (mut websites, db_path) = shared_websites(&["", "/"], &proxy).await;
+    let mut sibling = websites.pop().unwrap();
+    let mut first = websites.pop().unwrap();
+    first.with_retry(0);
+    sibling.with_retry(0);
+    let pages = collect_pages(&mut sibling);
+
+    bounded(first.crawl_raw()).await;
+    bounded(sibling.crawl_raw()).await;
+    sibling.unsubscribe();
+    let _ = std::fs::remove_file(db_path);
+
+    let pages = pages.await.unwrap();
+    assert!(
+        pages.iter().any(|(_, _, status)| *status == 200),
+        "the sibling never fetched the start page: {pages:?}"
+    );
+    assert_eq!(hits_of(&hits, "/"), 2);
+}
+
+fn busy_root_sitemap_site(path: &str, before: usize) -> Reply {
+    match path {
+        "/" if before == 0 => (503, None, "<html><body>busy</body></html>".to_string()),
+        "/" => sitemap_link_site("/", 0),
+        "/maps/site.xml" => sitemap(&["/s"]),
+        "/s" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A root start page that failed does not say whether the root names a
+/// sitemap, so the sitemap pass still fetches the root to look.
+#[tokio::test]
+async fn a_failed_root_start_page_still_finds_the_sitemap_link() {
+    init();
+    let (proxy, hits) = start_counted_site(busy_root_sitemap_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_retry(0);
+
+    bounded(website.crawl_raw()).await;
+
+    assert_fetched_once(&hits, &["/maps/site.xml", "/s"]);
 }
