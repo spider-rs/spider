@@ -21,9 +21,19 @@ jobs:
         # feature. memvid-rs 1.2.0 is the latest release and hard-pins
         # `lopdf = "^0.36"`, so there is no dependency-graph path to the fix.
         # Remove this ignore once memvid-rs ships a release on lopdf >= 0.42.
-        # RUSTSEC-2026-0367/0368/0369/0429 (zip < 9): the same memvid-rs 1.2.0 pins
-        # candle-core 0.8, which pins zip 1.1. No candle 0.8 release moves to
-        # zip 9. Remove these with the lopdf ignore when memvid-rs updates.
+        # RUSTSEC-2026-0367/0368/0369/0429/0545/0548 (zip < 9): the same memvid-rs
+        # 1.2.0 pins candle-core 0.8, which pins zip 1.1. No candle 0.8 release
+        # moves to zip 9. Remove these with the lopdf ignore when memvid-rs updates.
+        # RUSTSEC-2026-0459 (libsqlite3-sys < 0.39): memvid-rs 1.2.0 pins
+        # rusqlite 0.32, which needs libsqlite3-sys 0.30. The crate sets
+        # `links = "sqlite3"`, so sqlx must share that version and cannot move
+        # past it either. Remove this with the others when memvid-rs updates.
+        # RUSTSEC-2026-0487/0489/0490/0491/0504/0505/0511/0512/0514/0530/0531/
+        # 0532/0549/0550/0551 (hickory-proto and hickory-resolver 0.25): only
+        # reachable through the optional `wreq` feature. Every wreq 5 release
+        # pins hickory 0.25 and is yanked; the fix is wreq 6, still a release
+        # candidate with a changed `Emulation` and redirect API. Remove these
+        # when spider moves to wreq 6.
         run: >-
           cargo audit
           --ignore RUSTSEC-2026-0187
@@ -31,3 +41,21 @@ jobs:
           --ignore RUSTSEC-2026-0368
           --ignore RUSTSEC-2026-0369
           --ignore RUSTSEC-2026-0429
+          --ignore RUSTSEC-2026-0459
+          --ignore RUSTSEC-2026-0545
+          --ignore RUSTSEC-2026-0548
+          --ignore RUSTSEC-2026-0487
+          --ignore RUSTSEC-2026-0489
+          --ignore RUSTSEC-2026-0490
+          --ignore RUSTSEC-2026-0491
+          --ignore RUSTSEC-2026-0504
+          --ignore RUSTSEC-2026-0505
+          --ignore RUSTSEC-2026-0511
+          --ignore RUSTSEC-2026-0512
+          --ignore RUSTSEC-2026-0514
+          --ignore RUSTSEC-2026-0530
+          --ignore RUSTSEC-2026-0531
+          --ignore RUSTSEC-2026-0532
+          --ignore RUSTSEC-2026-0549
+          --ignore RUSTSEC-2026-0550
+          --ignore RUSTSEC-2026-0551
