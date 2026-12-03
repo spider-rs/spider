@@ -677,7 +677,7 @@ macro_rules! chrome_page_fetch_on {
 macro_rules! chrome_page_post_process {
     ($page:expr, $pre_links:expr, $pre_links_pages:expr, $extract_succeeded:expr,
      $shared:expr, $add_external:expr, $full_resources:expr,
-     $return_page_links:expr, $on_should_crawl_callback:expr, $permit:expr) => {{
+     $return_page_links:expr, $on_should_crawl_callback:expr, $permit:expr, $held:expr) => {{
         let mut page = $page;
         let pre_links = $pre_links;
         let pre_links_pages = $pre_links_pages;
@@ -725,14 +725,14 @@ macro_rules! chrome_page_post_process {
             }
         }
         let signature = page.signature;
-        channel_send_page(&$shared.2, page, &$shared.4).await;
+        send_or_hold_page(&$shared.2, page, &$shared.4, $held).await;
         (links, signature)
     }};
     // Variant with parallel backends support.
     ($page:expr, $pre_links:expr, $pre_links_pages:expr, $extract_succeeded:expr,
      $shared:expr, $add_external:expr, $full_resources:expr,
      $return_page_links:expr, $on_should_crawl_callback:expr, $permit:expr,
-     $pb_backend_set:expr, $pb_config_ref:expr, $pb_tracker_ref:expr) => {{
+     $pb_backend_set:expr, $pb_config_ref:expr, $pb_tracker_ref:expr, $held:expr) => {{
         let mut page = $page;
         let pre_links = $pre_links;
         let pre_links_pages = $pre_links_pages;
@@ -886,7 +886,7 @@ macro_rules! chrome_page_post_process {
             }
         }
         let signature = page.signature;
-        channel_send_page(&$shared.2, page, &$shared.4).await;
+        send_or_hold_page(&$shared.2, page, &$shared.4, $held).await;
         (links, signature)
     }};
 }
@@ -1934,7 +1934,7 @@ impl Website {
 
     /// Is the signature allowed.
     pub async fn is_signature_allowed(&self, signature: u64) -> bool {
-        !self.signatures.contains(&signature) || self.is_allowed_signature_disk(signature).await
+        !self.signatures.contains(&signature) && self.is_allowed_signature_disk(signature).await
     }
 
     /// Clear the disk. This does nothing with `disk` flag enabled.
@@ -1957,12 +1957,76 @@ impl Website {
         self.configuration.shared && self.sqlite.is_some()
     }
 
-    /// Insert a new URL to disk if it doesn't exist. This does nothing with `disk` flag enabled.
+    /// The database came from [`Self::setup_shared_db`].
     #[cfg(feature = "disk")]
-    pub async fn insert_url_disk(&self, new_url: &str) {
-        if let Some(sqlite) = &self.sqlite {
-            sqlite.insert_url(sqlite.get_db_pool().await, new_url).await
+    fn disk_is_external(&self) -> bool {
+        self.sqlite_external
+    }
+
+    /// The database came from `setup_shared_db`. Always `false` without the `disk` flag.
+    #[cfg(not(feature = "disk"))]
+    fn disk_is_external(&self) -> bool {
+        false
+    }
+
+    /// Insert a new URL to disk if it doesn't exist. This does nothing with `disk` flag enabled.
+    ///
+    /// Returns `true` when this call stored the URL. Without a database it
+    /// stores nothing and returns `false`.
+    #[cfg(feature = "disk")]
+    pub async fn insert_url_disk(&self, new_url: &str) -> bool {
+        match &self.sqlite {
+            Some(sqlite) => sqlite.insert_url(sqlite.get_db_pool().await, new_url).await,
+            None => false,
         }
+    }
+
+    /// Decide whether a visited entry goes to disk, seeding the database
+    /// first when memory is tight. `stored` is the size of the in-memory set
+    /// the entry would join.
+    ///
+    /// A shared database always takes the entry. Otherwise the entry goes to
+    /// disk only when a database exists and has been seeded, since
+    /// [`Self::is_allowed_disk`] ignores the database until then. In every
+    /// other case the caller keeps the entry in memory, so it is never lost.
+    #[cfg(feature = "disk")]
+    async fn visited_goes_to_disk(&mut self, stored: usize) -> bool {
+        if self.shared_disk_enabled() {
+            return true;
+        }
+
+        let mem_load = crate::utils::detect_system::get_global_memory_state_sync();
+        let beyond_memory_limits = stored >= *LINKS_VISITED_MEMORY_LIMIT;
+
+        if mem_load == 0 && !beyond_memory_limits {
+            return false;
+        }
+
+        if self.sqlite.as_ref().is_some_and(|sqlite| !sqlite.ready()) {
+            let _ = self.seed().await;
+        }
+
+        let disk_ready = self.sqlite.as_ref().is_some_and(|sqlite| sqlite.ready());
+
+        disk_ready && (mem_load == 2 || beyond_memory_limits || stored > 100)
+    }
+
+    /// Store a link in the visited set, on disk or in memory.
+    ///
+    /// Returns `false` only when the database is shared with another crawl
+    /// and that crawl stored the link first. The caller then skips the link.
+    #[cfg(feature = "disk")]
+    async fn store_visited(&mut self, new_url: &CaseInsensitiveString, checked: bool) -> bool {
+        if self.visited_goes_to_disk(self.links_visited.len()).await {
+            let stored = self.insert_url_disk(new_url).await;
+            return stored || !self.configuration.shared;
+        }
+
+        if checked || !self.links_visited.contains(new_url) {
+            self.links_visited.insert(new_url.clone());
+        }
+
+        true
     }
 
     /// Insert a new signature to disk if it doesn't exist. This does nothing with `disk` flag enabled.
@@ -1979,49 +2043,27 @@ impl Website {
     ///
     /// Accepts a reference to avoid cloning at the call site. The URL is only
     /// cloned internally when it is actually new and needs to be stored.
+    ///
+    /// Returns `false` when the link must not be crawled: with
+    /// [`Self::with_shared_state`] and a database shared through
+    /// [`Self::setup_shared_db`], another crawl stored it first. Otherwise it
+    /// returns `true`.
     #[cfg(feature = "disk")]
-    pub async fn insert_link(&mut self, new_url: &CaseInsensitiveString) {
-        let mem_load = crate::utils::detect_system::get_global_memory_state_sync();
-        let beyond_memory_limits = self.links_visited.len() >= *LINKS_VISITED_MEMORY_LIMIT;
-        let seed_check = mem_load == 2 || mem_load == 1 || beyond_memory_limits;
-
-        if seed_check {
-            let mut seeded = false;
-            if let Some(sqlite) = &self.sqlite {
-                if !sqlite.ready() {
-                    let _ = self.seed().await;
-                    seeded = true;
-                }
-            }
-            if let Some(sqlite) = self.sqlite.as_mut() {
-                sqlite.set_seeded(seeded);
-            }
-        }
-
-        if mem_load == 2 || beyond_memory_limits || self.shared_disk_enabled() {
-            self.insert_url_disk(new_url).await
-        } else if mem_load == 1 {
-            if self.links_visited.len() <= 100 {
-                if !self.links_visited.contains(new_url) {
-                    self.links_visited.insert(new_url.clone());
-                }
-            } else {
-                self.insert_url_disk(new_url).await
-            }
-        } else if !self.links_visited.contains(new_url) {
-            self.links_visited.insert(new_url.clone());
-        }
+    pub async fn insert_link(&mut self, new_url: &CaseInsensitiveString) -> bool {
+        self.store_visited(new_url, false).await
     }
 
     /// Insert a new URL if it doesn't exist. This does nothing with `disk` flag enabled.
     ///
     /// Accepts a reference to avoid cloning at the call site. The URL is only
     /// cloned internally when it is actually new and needs to be stored.
+    /// Always returns `true` without the `disk` flag.
     #[cfg(not(feature = "disk"))]
-    pub async fn insert_link(&mut self, link: &CaseInsensitiveString) {
+    pub async fn insert_link(&mut self, link: &CaseInsensitiveString) -> bool {
         if !self.links_visited.contains(link) {
             self.links_visited.insert(link.clone());
         }
+        true
     }
 
     /// Insert a URL that is already known to be absent from the visited set.
@@ -2039,36 +2081,11 @@ impl Website {
     /// otherwise paid twice.
     ///
     /// Only call this immediately after an `is_allowed*` check on the same link.
+    ///
+    /// Returns `false` when the link must be skipped, as [`Self::insert_link`].
     #[cfg(feature = "disk")]
-    pub(crate) async fn insert_link_unchecked(&mut self, new_url: &CaseInsensitiveString) {
-        let mem_load = crate::utils::detect_system::get_global_memory_state_sync();
-        let beyond_memory_limits = self.links_visited.len() >= *LINKS_VISITED_MEMORY_LIMIT;
-        let seed_check = mem_load == 2 || mem_load == 1 || beyond_memory_limits;
-
-        if seed_check {
-            let mut seeded = false;
-            if let Some(sqlite) = &self.sqlite {
-                if !sqlite.ready() {
-                    let _ = self.seed().await;
-                    seeded = true;
-                }
-            }
-            if let Some(sqlite) = self.sqlite.as_mut() {
-                sqlite.set_seeded(seeded);
-            }
-        }
-
-        if mem_load == 2 || beyond_memory_limits || self.shared_disk_enabled() {
-            self.insert_url_disk(new_url).await
-        } else if mem_load == 1 {
-            if self.links_visited.len() <= 100 {
-                self.links_visited.insert(new_url.clone());
-            } else {
-                self.insert_url_disk(new_url).await
-            }
-        } else {
-            self.links_visited.insert(new_url.clone());
-        }
+    pub(crate) async fn insert_link_unchecked(&mut self, new_url: &CaseInsensitiveString) -> bool {
+        self.store_visited(new_url, true).await
     }
 
     /// Insert a URL that is already known to be absent from the visited set.
@@ -2076,38 +2093,16 @@ impl Website {
     /// See the `disk` variant of [`Self::insert_link_unchecked`] for why the
     /// `contains` guard is redundant on the admission path.
     #[cfg(not(feature = "disk"))]
-    pub(crate) async fn insert_link_unchecked(&mut self, link: &CaseInsensitiveString) {
+    pub(crate) async fn insert_link_unchecked(&mut self, link: &CaseInsensitiveString) -> bool {
         self.links_visited.insert(link.clone());
+        true
     }
 
     /// Insert a new signature if it doesn't exist. This does nothing with `disk` flag enabled.
     #[cfg(feature = "disk")]
     pub async fn insert_signature(&mut self, new_signature: u64) {
-        let mem_load = crate::utils::detect_system::get_global_memory_state_sync();
-        let beyond_memory_limits = self.signatures.len() >= *LINKS_VISITED_MEMORY_LIMIT;
-        let seed_check = mem_load == 2 || mem_load == 1 || beyond_memory_limits;
-
-        if seed_check {
-            let mut seeded = false;
-            if let Some(sqlite) = &self.sqlite {
-                if !sqlite.ready() {
-                    let _ = self.seed().await;
-                    seeded = true;
-                }
-            }
-            if let Some(sqlite) = self.sqlite.as_mut() {
-                sqlite.set_seeded(seeded);
-            }
-        }
-
-        if mem_load == 2 || beyond_memory_limits || self.shared_disk_enabled() {
+        if self.visited_goes_to_disk(self.signatures.len()).await && self.sqlite.is_some() {
             self.insert_signature_disk(new_signature).await
-        } else if mem_load == 1 {
-            if self.signatures.len() <= 100 {
-                self.signatures.insert(new_signature);
-            } else {
-                self.insert_signature_disk(new_signature).await
-            }
         } else {
             self.signatures.insert(new_signature);
         }
@@ -2139,6 +2134,81 @@ impl Website {
         }
 
         Ok(())
+    }
+
+    /// Apply the `on_link_find` callback to a link before it is admitted, so
+    /// the visited set holds the URL that is fetched.
+    fn rewrite_link(&self, link: CaseInsensitiveString) -> CaseInsensitiveString {
+        match &self.on_link_find_callback {
+            Some(cb) => cb(link, None).0,
+            None => link,
+        }
+    }
+
+    /// Whitelist, blacklist and robots.txt check for a link, without the
+    /// visited and depth checks.
+    fn is_allowed_link_default(&self, link: &CaseInsensitiveString) -> bool {
+        #[cfg(feature = "regex")]
+        let status = self.is_allowed_default(link);
+        #[cfg(not(feature = "regex"))]
+        let status = self.is_allowed_default(link.inner());
+
+        status == ProcessLinkStatus::Allowed
+    }
+
+    /// Store the final URL of a redirected page as visited, so a link to it
+    /// is not fetched and sent again.
+    ///
+    /// Returns `false` when that URL was already visited, which means its
+    /// page was sent or is being fetched, and this page must not be sent.
+    /// A page that did not redirect, or whose final URL this crawl may not
+    /// visit, returns `true` and is sent as before.
+    pub(crate) async fn admit_redirect_target(&mut self, page: &Page) -> bool {
+        let target = match redirect_target(page) {
+            Some(target) => CaseInsensitiveString::new(target),
+            None => return true,
+        };
+
+        if !self.is_allowed_link_default(&target) {
+            return true;
+        }
+
+        if self.links_visited.contains(&target) || !self.is_allowed_disk(&target).await {
+            return false;
+        }
+
+        self.insert_link_unchecked(&target).await
+    }
+
+    /// Store the start URL as visited in each form a link to it can take:
+    /// as given, as [`url::Url`] serializes it (`https://a.com` and
+    /// `https://a.com/` are one page), and the URL it redirected to.
+    async fn insert_start_link(&mut self, url: &CaseInsensitiveString, page: &Page) {
+        self.insert_link(url).await;
+
+        let requested = CaseInsensitiveString::new(page.get_url());
+        if !requested.is_empty() && requested != *url && !self.links_visited.contains(&requested) {
+            self.insert_link(&requested).await;
+        }
+
+        if let Ok(parsed) = url::Url::parse(url.inner()) {
+            let serialized = CaseInsensitiveString::new(parsed.as_str());
+            if serialized != *url && !self.links_visited.contains(&serialized) {
+                self.insert_link(&serialized).await;
+            }
+        }
+
+        self.admit_redirect_target(page).await;
+    }
+
+    /// Send the pages that crawl tasks held back because they redirected,
+    /// once their final URL is admitted. See [`send_or_hold_page`].
+    async fn release_held_pages(&mut self, held: &mut tokio::sync::mpsc::UnboundedReceiver<Page>) {
+        while let Ok(page) = held.try_recv() {
+            if self.admit_redirect_target(&page).await {
+                channel_send_page(&self.channel, page, &self.channel_guard).await;
+            }
+        }
     }
 
     /// Return `false` if the crawl should shutdown. Process in between each link.
@@ -4285,7 +4355,13 @@ impl Website {
             .as_ref()
             .map(|(_, task)| ControlHandlerGuard::new(task));
         if self.status != CrawlStatus::Active {
-            self.clear_all().await;
+            self.clear();
+            // A database handed in with `setup_shared_db` belongs to every
+            // crawl that holds it. Emptying it here would erase the links a
+            // sibling crawl already visited, so only a private one is cleared.
+            if !self.disk_is_external() {
+                self.clear_disk().await;
+            }
         } else {
             self.skip_initial = !self.extra_links.is_empty();
         }
@@ -4515,7 +4591,7 @@ impl Website {
             Some(cb) => cb((*self.url).clone(), None).0,
             _ => (*self.url).clone(),
         };
-        self.insert_link(&url_ci).await;
+        self.insert_start_link(&url_ci, &page).await;
 
         if self.configuration.return_page_links {
             page.page_links = links_pages
@@ -4784,7 +4860,7 @@ impl Website {
                 _ => (*self.url).clone(),
             };
 
-            self.insert_link(&url).await;
+            self.insert_start_link(&url, &page).await;
 
             if self.configuration.return_page_links {
                 page.page_links = links_pages
@@ -5017,6 +5093,7 @@ impl Website {
                             break 'outer;
                         }
 
+                        let link = self.rewrite_link(link);
                         let allowed = self.is_allowed(&link);
                         if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
                             exceeded_budget = true;
@@ -5026,8 +5103,10 @@ impl Website {
                             continue;
                         }
 
+                        if !self.insert_link(&link).await {
+                            continue;
+                        }
                         emit_log(link.inner());
-                        self.insert_link(&link).await;
 
                         if !concurrency {
                             tokio::time::sleep(*throttle).await;
@@ -5038,10 +5117,8 @@ impl Website {
                             let on_should_crawl_callback = on_should_crawl_callback.clone();
                             let retry_strategy_ref = retry_strategy_ref.clone();
                             spawn_set("page_fetch_cmd", &mut set, async move {
-                                let link_result = match &shared.10 {
-                                    Some(cb) => cb(link, None),
-                                    _ => (link, None),
-                                };
+                                // `on_link_find` already ran in the crawl loop.
+                                let link_result: (CaseInsensitiveString, Option<String>) = (link, None);
 
                                 let mut out_links: HashSet<CaseInsensitiveString> = HashSet::with_capacity(32);
                                 let mut links_pages = if shared.7 { Some(HashSet::with_capacity(32)) } else { None };
@@ -5658,7 +5735,7 @@ impl Website {
                 _ => (*self.url).clone(),
             };
 
-            self.insert_link(&url).await;
+            self.insert_start_link(&url, &page).await;
 
             // The streaming pump in `Page::new_streaming` /
             // `Page::new_seeded_streaming` populated `links` (and
@@ -6335,7 +6412,7 @@ impl Website {
                 Some(cb) => cb((*self.url).clone(), None).0,
                 _ => (*self.url).clone(),
             };
-            self.insert_link(&initial_url).await;
+            self.insert_start_link(&initial_url, &page).await;
 
             self.initial_status_code = page.status_code;
             self.initial_html_length = if page.is_empty() { 0 } else { page.size() };
@@ -6734,7 +6811,7 @@ impl Website {
                     .as_ref()
                     .map(|cb| cb((*self.url).clone(), None).0)
                     .unwrap_or_else(|| (*self.url).clone());
-                self.insert_link(&initial_url).await;
+                self.insert_start_link(&initial_url, &page).await;
 
                 if self.configuration.return_page_links {
                     page.page_links = links_pages.filter(|pages| !pages.is_empty()).map(Box::new);
@@ -6992,7 +7069,7 @@ impl Website {
                 .as_ref()
                 .map(|cb| cb((*self.url).clone(), None).0)
                 .unwrap_or_else(|| (*self.url).clone());
-            self.insert_link(&initial_url).await;
+            self.insert_start_link(&initial_url, &page).await;
 
             let links = if !page_links.is_empty() {
                 page_links
@@ -7366,7 +7443,7 @@ impl Website {
             Some(cb) => cb((*self.url).clone(), None).0,
             _ => (*self.url).clone(),
         };
-        self.insert_link(&url).await;
+        self.insert_start_link(&url, &page).await;
         self.links_visited
             .insert(CaseInsensitiveString::from(target_url.as_str()));
 
@@ -7416,7 +7493,9 @@ impl Website {
                 if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
                     break 'cache_loop;
                 }
-                if allowed.eq(&ProcessLinkStatus::Blocked) {
+                // Links visited before memory pressure moved them to disk, or
+                // stored by a crawl sharing the database, live only on disk.
+                if allowed.eq(&ProcessLinkStatus::Blocked) || !self.is_allowed_disk(&link).await {
                     continue;
                 }
 
@@ -7434,7 +7513,9 @@ impl Website {
                         emit_log(&link_url);
                         // `is_allowed` above already probed the visited set and
                         // nothing between the two can insert (`&mut self`).
-                        self.insert_link_unchecked(&link).await;
+                        if !self.insert_link_unchecked(&link).await {
+                            continue;
+                        }
 
                         let mut page_response =
                             build_cached_html_page_response(&link_url, cached_html);
@@ -8250,6 +8331,12 @@ impl Website {
             let current: Vec<CaseInsensitiveString> = frontier.drain().collect();
 
             for link in current {
+                // Honor `on_link_find` callback (URL rewrite hook) before
+                // admission, so the visited set holds the URL that is fetched.
+                let link = match &on_link_find_callback {
+                    Some(cb) => cb(link, None).0,
+                    None => link,
+                };
                 let allowed = self.is_allowed(&link);
                 if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
                     exceeded_budget = true;
@@ -8258,13 +8345,9 @@ impl Website {
                 if allowed.eq(&ProcessLinkStatus::Blocked) || !self.is_allowed_disk(&link).await {
                     continue;
                 }
-                self.insert_link(&link).await;
-
-                // Honor `on_link_find` callback (URL rewrite hook).
-                let (link, _) = match &on_link_find_callback {
-                    Some(cb) => cb(link, None),
-                    None => (link, None),
-                };
+                if !self.insert_link(&link).await {
+                    continue;
+                }
 
                 if !self
                     .handle_process(
@@ -8511,12 +8594,17 @@ impl Website {
                 None
             };
 
+            let (held_tx, mut held_rx) = tokio::sync::mpsc::unbounded_channel::<Page>();
+
             'outer: loop {
                 #[cfg(all(feature = "agent", feature = "serde"))]
                 self.apply_url_prefilter(&mut links).await;
 
-                // One disk lookup for the batch instead of one per link.
-                let check_disk_per_link = !self.prefilter_visited_batch(&mut links).await;
+                // One disk lookup for the batch instead of one per link. The
+                // batch holds links before `on_link_find` rewrites them, so a
+                // rewrite needs the per-link check.
+                let check_disk_per_link = !self.prefilter_visited_batch(&mut links).await
+                    || self.on_link_find_callback.is_some();
 
                 let mut stream = tokio_stream::iter(std::mem::take(&mut links));
 
@@ -8536,6 +8624,7 @@ impl Website {
                                 }
                                 break 'outer;
                             }
+                            let link = self.rewrite_link(link);
                             let allowed = self.is_allowed(&link);
 
                             if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -8549,11 +8638,13 @@ impl Website {
                                 continue;
                             }
 
-                            emit_log(link.inner());
-
                             // `is_allowed` above already probed the visited set and
                             // nothing between the two can insert (`&mut self`).
-                            self.insert_link_unchecked(&link).await;
+                            if !self.insert_link_unchecked(&link).await {
+                                continue;
+                            }
+
+                            emit_log(link.inner());
 
                             if !concurrency {
                                 tokio::time::sleep(*throttle).await;
@@ -8608,6 +8699,7 @@ impl Website {
                                 let retry_strategy_ref = retry_strategy_ref.clone();
                                 let engine_ref = engine_ref.clone();
                                 let engine_cfg = engine_cfg.clone();
+                                let held_tx = held_tx.clone();
                                 spawn_set("page_fetch", &mut set, async move {
                                     // Per-task borrow-only engine context from the cloned
                                     // handle + config snapshot (both task-local).
@@ -8618,10 +8710,8 @@ impl Website {
                                         ),
                                         _ => None,
                                     };
-                                    let link_result = match &shared.9 {
-                                        Some(cb) => cb(link, None),
-                                        _ => (link, None),
-                                    };
+                                    // `on_link_find` already ran in the crawl loop.
+                                    let link_result: (CaseInsensitiveString, Option<String>) = (link, None);
 
                                     let target_url = link_result.0.as_ref();
 
@@ -8690,7 +8780,7 @@ impl Website {
                                                     }
                                                 }
                                                 let signature = page.signature;
-                                                channel_send_page(&shared.2, page, &shared.4).await;
+                                                send_or_hold_page(&shared.2, page, &shared.4, Some(&held_tx)).await;
                                                 drop(permit);
                                                 return (links, signature);
                                             }
@@ -9305,7 +9395,7 @@ impl Website {
 
                                     let signature = page.signature;
 
-                                    channel_send_page(&shared.2, page, &shared.4).await;
+                                    send_or_hold_page(&shared.2, page, &shared.4, Some(&held_tx)).await;
 
                                     drop(permit);
 
@@ -9339,6 +9429,7 @@ impl Website {
                         else => break,
                     }
 
+                    self.release_held_pages(&mut held_rx).await;
                     self.dequeue(&mut q, &mut links, &mut exceeded_budget).await;
 
                     if exceeded_budget {
@@ -9369,6 +9460,7 @@ impl Website {
                     }
                 }
 
+                self.release_held_pages(&mut held_rx).await;
                 self.subscription_guard().await;
                 self.dequeue(&mut q, &mut links, &mut exceeded_budget).await;
 
@@ -9376,6 +9468,9 @@ impl Website {
                     break;
                 }
             }
+
+            self.release_held_pages(&mut held_rx).await;
+            self.subscription_guard().await;
 
             // store the extra links.
             if !links.is_empty() {
@@ -9525,6 +9620,9 @@ impl Website {
                                 None
                             };
 
+                            let (held_tx, mut held_rx) =
+                                tokio::sync::mpsc::unbounded_channel::<Page>();
+
                             'outer: loop {
                                 #[cfg(all(feature = "agent", feature = "serde"))]
                                 self.apply_url_prefilter(&mut links).await;
@@ -9553,6 +9651,7 @@ impl Website {
                                                 break 'outer;
                                             }
 
+                                            let link = self.rewrite_link(link);
                                             let allowed = self.is_allowed(&link);
 
                                             if allowed
@@ -9565,11 +9664,13 @@ impl Website {
                                                 continue;
                                             }
 
-                                            emit_log(link.inner());
-
                                             // `is_allowed` above already probed the visited
                                             // set and nothing between the two can insert.
-                                            self.insert_link_unchecked(&link).await;
+                                            if !self.insert_link_unchecked(&link).await {
+                                                continue;
+                                            }
+
+                                            emit_log(link.inner());
 
                                             if !concurrency {
                                                 tokio::time::sleep(*throttle).await;
@@ -9599,15 +9700,10 @@ impl Website {
                                                 let pb_semaphore_ref = pb_semaphore_chrome.clone();
                                                 #[allow(unused_variables)]
                                                 let retry_strategy_ref = retry_strategy_ref.clone();
+                                                let held_tx = held_tx.clone();
                                                 spawn_set("page_fetch", &mut set, async move {
-                                                    let link_result =
-                                                        match &shared.10 {
-                                                            Some(cb) => cb(link, None),
-                                                            _ => (link, None),
-                                                        };
-
-                                                    let target_url_string =
-                                                        link_result.0.into_string();
+                                                    // `on_link_find` already ran in the crawl loop.
+                                                    let target_url_string = link.into_string();
 
                                                     // Cache-first: skip tab creation entirely for cached pages
                                                     #[cfg(any(feature = "cache", feature = "cache_mem", feature = "chrome_remote_cache"))]
@@ -9802,7 +9898,7 @@ impl Website {
 
                                                         #[allow(unused_assignments)]
                                                         match page_opt {
-                                                            Some((page, pre_links, pre_links_pages, extract_succeeded)) => chrome_page_post_process!(page, pre_links, pre_links_pages, extract_succeeded, shared, add_external, full_resources, return_page_links, on_should_crawl_callback, permit, pb_backend_set, pb_config_ref, pb_tracker_ref),
+                                                            Some((page, pre_links, pre_links_pages, extract_succeeded)) => chrome_page_post_process!(page, pre_links, pre_links_pages, extract_succeeded, shared, add_external, full_resources, return_page_links, on_should_crawl_callback, permit, pb_backend_set, pb_config_ref, pb_tracker_ref, Some(&held_tx)),
                                                             None => {
                                                                 // Abort any spawned parallel backend tasks on primary failure.
                                                                 #[cfg(feature = "parallel_backends")]
@@ -10115,7 +10211,7 @@ impl Website {
                                                             #[cfg(feature = "parallel_backends")]
                                                             drop(pb_backend_set);
 
-                                                            chrome_page_post_process!(page, links, links_pages, extract_succeeded, shared, add_external, full_resources, return_page_links, on_should_crawl_callback, permit)
+                                                            chrome_page_post_process!(page, links, links_pages, extract_succeeded, shared, add_external, full_resources, return_page_links, on_should_crawl_callback, permit, Some(&held_tx))
                                                         }
                                                         _ => Default::default(),
                                                     }
@@ -10154,6 +10250,7 @@ impl Website {
                                         else => break,
                                     };
 
+                                    self.release_held_pages(&mut held_rx).await;
                                     if exceeded_budget {
                                         while set.join_next().await.is_some() {}
                                         break 'outer;
@@ -10172,6 +10269,7 @@ impl Website {
                                     }
                                 }
 
+                                self.release_held_pages(&mut held_rx).await;
                                 self.dequeue(&mut q, &mut links, &mut exceeded_budget).await;
 
                                 if links.is_empty() && set.is_empty() {
@@ -10179,6 +10277,7 @@ impl Website {
                                 }
                             }
 
+                            self.release_held_pages(&mut held_rx).await;
                             self.subscription_guard().await;
                             b.dispose();
                             // store the extra links.
@@ -10323,6 +10422,7 @@ impl Website {
                             }).await {
                                 break 'outer;
                             }
+                            let link = website.rewrite_link(link);
                             let allowed = website.is_allowed(&link);
 
                             if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -10330,13 +10430,17 @@ impl Website {
                                 break;
                             }
 
-                            if allowed.eq(&ProcessLinkStatus::Blocked) || !self.is_allowed_disk(&link).await {
+                            // The crawl state lives in `website`, so its database is
+                            // the one to check and write.
+                            if allowed.eq(&ProcessLinkStatus::Blocked) || !website.is_allowed_disk(&link).await {
+                                continue;
+                            }
+
+                            if !website.insert_link(&link).await {
                                 continue;
                             }
 
                             emit_log(link.inner());
-
-                            website.insert_link(&link).await;
 
                             if !concurrency {
                                 tokio::time::sleep(*throttle).await;
@@ -10353,10 +10457,8 @@ impl Website {
                                 #[cfg(feature = "hedge")]
                                 let hedge_trk = hedge_tracker.clone();
                                 spawn_set("page_fetch", &mut set, async move {
-                                    let link_result = match &shared.9 {
-                                        Some(cb) => cb(link, None),
-                                        _ => (link, None),
-                                    };
+                                    // `on_link_find` already ran in the crawl loop.
+                                    let link_result: (CaseInsensitiveString, Option<String>) = (link, None);
 
                                     let target_url = link_result.0.as_ref();
                                     let external_domains_caseless = &shared.3;
@@ -10885,6 +10987,7 @@ impl Website {
                                                 break 'outer;
                                             }
 
+                                            let link = website.rewrite_link(link);
                                             let allowed = website.is_allowed(&link);
 
                                             if allowed
@@ -10893,13 +10996,17 @@ impl Website {
                                                 exceeded_budget = true;
                                                 break;
                                             }
-                                            if allowed.eq(&ProcessLinkStatus::Blocked) || !self.is_allowed_disk(&link).await {
+                                            // The crawl state lives in `website`, so its
+                                            // database is the one to check and write.
+                                            if allowed.eq(&ProcessLinkStatus::Blocked) || !website.is_allowed_disk(&link).await {
+                                                continue;
+                                            }
+
+                                            if !website.insert_link(&link).await {
                                                 continue;
                                             }
 
                                             emit_log(link.inner());
-
-                                            website.insert_link(&link).await;
 
                                             if !concurrency {
                                                 tokio::time::sleep(*throttle).await;
@@ -10915,14 +11022,8 @@ impl Website {
                                                 #[cfg(feature = "hedge")]
                                                 let hedge_trk = hedge_tracker.clone();
                                                 spawn_set("page_fetch", &mut set, async move {
-                                                    // Resolve target URL before fetch (needed for hedge path)
-                                                    let link_result =
-                                                        match &shared.10 {
-                                                            Some(cb) => cb(link, None),
-                                                            _ => (link, None),
-                                                        };
-                                                    let target_url_string =
-                                                        link_result.0.into_string();
+                                                    // `on_link_find` already ran in the crawl loop.
+                                                    let target_url_string = link.into_string();
 
                                                     // Hedge-enabled Chrome path: race primary tab vs hedge tab (new WS connection)
                                                     #[cfg(feature = "hedge")]
@@ -11028,7 +11129,7 @@ impl Website {
                                                         };
 
                                                         match page_opt {
-                                                            Some((page, pre_links, pre_links_pages, extract_succeeded)) => chrome_page_post_process!(page, pre_links, pre_links_pages, extract_succeeded, shared, add_external, full_resources, return_page_links, on_should_crawl_callback, permit),
+                                                            Some((page, pre_links, pre_links_pages, extract_succeeded)) => chrome_page_post_process!(page, pre_links, pre_links_pages, extract_succeeded, shared, add_external, full_resources, return_page_links, on_should_crawl_callback, permit, None),
                                                             None => Default::default(),
                                                         }
                                                     };
@@ -11213,7 +11314,7 @@ impl Website {
                                                                     let _ = active.close().await;
                                                                 }
 
-                                                                chrome_page_post_process!(page, links, links_pages, extract_succeeded, shared, add_external, full_resources, return_page_links, on_should_crawl_callback, permit)
+                                                                chrome_page_post_process!(page, links, links_pages, extract_succeeded, shared, add_external, full_resources, return_page_links, on_should_crawl_callback, permit, None)
                                                             }
                                                             _ => Default::default(),
                                                         }
@@ -11491,6 +11592,7 @@ impl Website {
                                         break 'outer;
                                     }
 
+                                    let link = self.rewrite_link(link);
                                     let allowed = self.is_allowed(&link);
 
                                     if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -11501,9 +11603,11 @@ impl Website {
                                         continue;
                                     }
 
-                                    emit_log(link.inner());
+                                    if !self.insert_link(&link).await {
+                                        continue;
+                                    }
 
-                                    self.insert_link(&link).await;
+                                    emit_log(link.inner());
 
                                     if !concurrency {
                                         tokio::time::sleep(*throttle).await;
@@ -11515,10 +11619,8 @@ impl Website {
                                         let retry_strategy_ref = retry_strategy_ref.clone();
 
                                         spawn_set("page_fetch_webdriver", &mut set, async move {
-                                            let link_result = match &shared.9 {
-                                                Some(cb) => cb(link, None),
-                                                _ => (link, None),
-                                            };
+                                            // `on_link_find` already ran in the crawl loop.
+                                            let link_result: (CaseInsensitiveString, Option<String>) = (link, None);
 
                                             let target_url = link_result.0.as_ref();
 
@@ -11753,7 +11855,6 @@ impl Website {
         let domain = self.url.inner().as_str();
         let mut interval = Box::pin(tokio::time::interval(Duration::from_millis(10)));
         let throttle = Box::pin(self.get_delay());
-        let on_link_find_callback = self.on_link_find_callback.clone();
         // http worker verify — honors per-website override; falls back to env.
         let http_worker = self.http_worker_active();
         // Per-website override semaphore (None ⇒ use the legacy process-wide
@@ -11787,6 +11888,7 @@ impl Website {
                             break 'outer;
                         }
 
+                        let link = self.rewrite_link(link);
                         let allowed = self.is_allowed(&link);
 
                         if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -11799,9 +11901,11 @@ impl Website {
                             continue;
                         }
 
-                        emit_log(link.inner());
+                        if !self.insert_link(&link).await {
+                            continue;
+                        }
 
-                        self.insert_link(&link).await;
+                        emit_log(link.inner());
 
                         let permit_result = match override_sem.as_ref() {
                             Some(sem) => sem
@@ -11813,14 +11917,10 @@ impl Website {
                         };
                         if let Ok(permit) = permit_result {
                             let client = client.clone();
-                            let on_link_find_callback = on_link_find_callback.clone();
 
                             spawn_set("page_fetch", &mut set, async move {
-                                let link_results = match &on_link_find_callback {
-                                    Some(cb) => cb(link, None),
-                                    _ => (link, None),
-                                };
-                                let link_results = link_results.0.as_ref();
+                                // `on_link_find` already ran in the crawl loop.
+                                let link_results = link.as_ref();
                                 let page = Page::new_links_only(
                                     &if http_worker && link_results.starts_with("https") {
                                         link_results.replacen("https", "http", 1)
@@ -11969,6 +12069,8 @@ impl Website {
                 None
             };
 
+            let (held_tx, mut held_rx) = tokio::sync::mpsc::unbounded_channel::<Page>();
+
             'outer: loop {
                 #[cfg(all(feature = "agent", feature = "serde"))]
                 self.apply_url_prefilter(&mut links).await;
@@ -11997,6 +12099,7 @@ impl Website {
                                 break 'outer;
                             }
 
+                            let link = self.rewrite_link(link);
                             let allowed = self.is_allowed(&link);
 
                             if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -12007,8 +12110,10 @@ impl Website {
                                 continue;
                             }
 
+                            if !self.insert_link(&link).await {
+                                continue;
+                            }
                             emit_log(link.inner());
-                            self.insert_link(&link).await;
 
                             if !concurrency {
                                 tokio::time::sleep(*throttle).await;
@@ -12020,6 +12125,7 @@ impl Website {
                                 let retry_strategy_ref = retry_strategy_ref.clone();
                                 let engine_ref = engine_ref.clone();
                                 let engine_cfg = engine_cfg.clone();
+                                let held_tx = held_tx.clone();
                                 spawn_set("page_fetch", &mut set, async move {
                                     // Build a borrow-only engine context for this task from
                                     // the cloned handle + config snapshot (both task-local).
@@ -12030,10 +12136,8 @@ impl Website {
                                         ),
                                         _ => None,
                                     };
-                                    let link_result = match &shared.7 {
-                                        Some(cb) => cb(link, None),
-                                        _ => (link, None),
-                                    };
+                                    // `on_link_find` already ran in the crawl loop.
+                                    let link_result: (CaseInsensitiveString, Option<String>) = (link, None);
 
                                     let url = link_result.0.as_ref();
                                     let mut page = Page::new_page_with_cache_engine(
@@ -12252,7 +12356,7 @@ impl Website {
 
                                     let signature = page.signature;
 
-                                    channel_send_page(&shared.2, page, &shared.3).await;
+                                    send_or_hold_page(&shared.2, page, &shared.3, Some(&held_tx)).await;
 
                                     drop(permit);
 
@@ -12286,6 +12390,7 @@ impl Website {
                         else => break,
                     }
 
+                    self.release_held_pages(&mut held_rx).await;
                     if exceeded_budget {
                         while set.join_next().await.is_some() {}
                         break 'outer;
@@ -12304,6 +12409,7 @@ impl Website {
                     }
                 }
 
+                self.release_held_pages(&mut held_rx).await;
                 self.subscription_guard().await;
                 self.dequeue(&mut q, &mut links, &mut exceeded_budget).await;
 
@@ -12311,6 +12417,9 @@ impl Website {
                     break;
                 }
             }
+
+            self.release_held_pages(&mut held_rx).await;
+            self.subscription_guard().await;
 
             if !links.is_empty() {
                 self.extra_links_extend(links);
@@ -12754,7 +12863,10 @@ impl Website {
 
                                                         let allowed = self.is_allowed(&link);
 
-                                                        if allowed.eq(&ProcessLinkStatus::Blocked) {
+                                                        if allowed.eq(&ProcessLinkStatus::Blocked)
+                                                            || (allowed.eq(&ProcessLinkStatus::Allowed)
+                                                                && !self.is_allowed_disk(&link).await)
+                                                        {
                                                             continue;
                                                         }
                                                         if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -12762,7 +12874,9 @@ impl Website {
                                                             break;
                                                         }
 
-                                                        self.insert_link(&link).await;
+                                                        if !self.insert_link(&link).await {
+                                                            continue;
+                                                        }
 
                                                         let client = client.clone();
                                                         let shared = shared.clone();
@@ -12919,11 +13033,15 @@ impl Website {
                                                 exceeded_budget = true;
                                                 break;
                                             }
-                                            if allowed.eq(&ProcessLinkStatus::Blocked) {
+                                            if allowed.eq(&ProcessLinkStatus::Blocked)
+                                                || !self.is_allowed_disk(&link).await
+                                            {
                                                 continue;
                                             }
 
-                                            self.insert_link(&link).await;
+                                            if !self.insert_link(&link).await {
+                                                continue;
+                                            }
 
                                             let client = client.clone();
                                             let shared = shared.clone();
@@ -13337,7 +13455,7 @@ impl Website {
                 .as_ref()
                 .map(|s| s.as_str().to_string());
 
-            let mut set: JoinSet<()> = JoinSet::new();
+            let mut set: JoinSet<Option<Page>> = JoinSet::new();
 
             for entity in reader {
                 if !self.handle_process(handle, interval, async {}).await {
@@ -13350,7 +13468,13 @@ impl Website {
 
                             let allowed = self.is_allowed(&link);
 
-                            if allowed.eq(&ProcessLinkStatus::Blocked) {
+                            // A page the link crawl already sent can be visited on
+                            // disk only: memory pressure moved it there, or a
+                            // crawl sharing the database stored it.
+                            if allowed.eq(&ProcessLinkStatus::Blocked)
+                                || (allowed.eq(&ProcessLinkStatus::Allowed)
+                                    && !self.is_allowed_disk(&link).await)
+                            {
                                 continue;
                             }
 
@@ -13359,7 +13483,9 @@ impl Website {
                                 break;
                             }
 
-                            self.insert_link(&link).await;
+                            if !self.insert_link(&link).await {
+                                continue;
+                            }
 
                             if crawl {
                                 // Wait for a permit before spawning (respects concurrency_limit)
@@ -13473,9 +13599,17 @@ impl Website {
                                         }
                                     }
 
+                                    // A redirected page goes back to this loop,
+                                    // which admits its final URL first.
+                                    if redirect_target(&page).is_some() {
+                                        return Some(page);
+                                    }
+
                                     if let Ok(permit) = tx.reserve().await {
                                         permit.send(page);
                                     }
+
+                                    None
                                 });
                             }
                         }
@@ -13498,7 +13632,15 @@ impl Website {
             }
 
             // Wait for all spawned tasks to complete
-            while set.join_next().await.is_some() {}
+            while let Some(result) = set.join_next().await {
+                if let Ok(Some(page)) = result {
+                    if self.admit_redirect_target(&page).await {
+                        if let Ok(permit) = tx.reserve().await {
+                            permit.send(page);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -15335,6 +15477,42 @@ impl Website {
         )
         .await?;
         Ok(self.apply_prompt_configuration(&config))
+    }
+}
+
+/// The URL a page redirected to, when it differs from the URL requested.
+fn redirect_target(page: &Page) -> Option<&str> {
+    page.final_redirect_destination
+        .as_deref()
+        .filter(|target| target.starts_with("http") && *target != page.get_url())
+}
+
+/// Sender a crawl task uses to hand a redirected page back to the crawl loop.
+type HeldPages = tokio::sync::mpsc::UnboundedSender<Page>;
+
+/// Send a page to subscribers from a crawl task. A page that redirected is
+/// handed to the crawl loop instead, which owns the visited set: it stores
+/// the final URL as visited and sends the page only if no other page with
+/// that URL was admitted first. Two links that redirect to one URL, or a
+/// redirect and a direct link to it, then deliver that URL once. Without a
+/// sender the page is sent at once.
+#[allow(dead_code)]
+async fn send_or_hold_page(
+    channel: &Option<(
+        tokio::sync::broadcast::Sender<Page>,
+        std::sync::Arc<tokio::sync::broadcast::Receiver<Page>>,
+    )>,
+    page: Page,
+    channel_guard: &Option<ChannelGuard>,
+    held: Option<&HeldPages>,
+) {
+    match held {
+        Some(held) if redirect_target(&page).is_some() => {
+            if let Err(returned) = held.send(page) {
+                channel_send_page(channel, returned.0, channel_guard).await;
+            }
+        }
+        _ => channel_send_page(channel, page, channel_guard).await,
     }
 }
 
