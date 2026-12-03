@@ -123,6 +123,7 @@ where
                 let (status, location, body) = route(path, before);
                 let reason = match status {
                     200 => "OK",
+                    301 => "Moved Permanently",
                     302 => "Found",
                     503 => "Service Unavailable",
                     _ => "Not Found",
@@ -132,9 +133,13 @@ where
                 } else {
                     "text/html"
                 };
-                let location = location
+                let mut location = location
                     .map(|to| format!("Location: {to}\r\n"))
                     .unwrap_or_default();
+                // A permanent redirect an HTTP cache may keep and serve.
+                if status == 301 {
+                    location.push_str("Cache-Control: max-age=3600\r\n");
+                }
                 let response = format!(
                     "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -755,4 +760,232 @@ async fn a_redirect_to_an_internal_address_is_still_refused() {
     // A request the guard let through reaches the proxy or the internal server.
     assert_eq!(hits_of(&hits, "/y"), 0);
     assert_eq!(hits_of(&internal_hits, "/y"), 0);
+}
+
+/// Subscribes to `website` and collects `(url, final url, status)` of each page.
+fn collect_pages(website: &mut Website) -> tokio::task::JoinHandle<Vec<(String, String, u16)>> {
+    let mut rx = website.subscribe(1024);
+    tokio::spawn(async move {
+        let mut pages = Vec::new();
+        loop {
+            match rx.recv().await {
+                Ok(page) => pages.push((
+                    page.get_url().to_string(),
+                    page.get_url_final().to_string(),
+                    page.status_code.as_u16(),
+                )),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+        pages
+    })
+}
+
+/// The page for `path` reports `path` and ends at `end`.
+fn assert_reached(pages: &[(String, String, u16)], path: &str, end: &str) {
+    let (url, end) = (format!("{HOST}{path}"), format!("{HOST}{end}"));
+    assert!(
+        pages.iter().any(|(u, f, _)| *u == url && *f == end),
+        "no page for {url} ending at {end}: {pages:?}"
+    );
+}
+
+fn budget_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/a".into(), "/b".into()]),
+        "/a" => redirect("/a/"),
+        "/b" => redirect("/b/"),
+        "/a/" | "/b/" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A redirect target is not charged to the page limit: the link that led to
+/// it already was.
+#[tokio::test]
+async fn a_redirect_target_does_not_use_the_page_limit() {
+    init();
+    let (proxy, hits) = start_counted_site(budget_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true).with_limit(3);
+    let pages = collect_pages(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    let pages = pages.await.unwrap();
+    assert_reached(&pages, "/a", "/a/");
+    assert_reached(&pages, "/b", "/b/");
+    assert_fetched_once(&hits, &["/", "/a", "/b", "/a/", "/b/"]);
+}
+
+fn deep_redirect_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/a".into()]),
+        "/a" => redirect("/x/y"),
+        "/x/y" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A redirect to a path deeper than the depth limit is still followed: the
+/// limit applies to links, and the link was within it.
+#[tokio::test]
+async fn a_redirect_target_is_not_held_to_the_depth_limit() {
+    init();
+    let (proxy, hits) = start_counted_site(deep_redirect_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true).with_depth(1);
+    let pages = collect_pages(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_reached(&pages.await.unwrap(), "/a", "/x/y");
+    assert_fetched_once(&hits, &["/", "/a", "/x/y"]);
+}
+
+/// The should-crawl callback sees pages, never a redirect a crawl task
+/// stopped at.
+#[tokio::test]
+async fn the_should_crawl_callback_never_sees_a_stopped_redirect() {
+    init();
+    let (proxy, hits) = start_counted_site(visited_target_site);
+    let seen: Arc<Mutex<Vec<u16>>> = Default::default();
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    let record = seen.clone();
+    website
+        .with_ignore_sitemap(true)
+        .with_on_should_crawl_callback_closure(Some(move |page: &spider::page::Page| {
+            record.lock().unwrap().push(page.status_code.as_u16());
+            true
+        }));
+    let pages = collect_pages(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    let seen = seen.lock().unwrap().clone();
+    assert!(
+        seen.iter().all(|status| !(300..400).contains(status)),
+        "callback saw a redirect: {seen:?}"
+    );
+    assert!(pages
+        .await
+        .unwrap()
+        .iter()
+        .all(|(_, _, status)| *status == 200));
+    assert_fetched_once(&hits, &["/", "/a", "/c"]);
+}
+
+fn cross_host_chain_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/a".into(), "/b2".into()]),
+        "/a" => redirect("/b"),
+        "/b" | "/b2" => redirect("http://other.test/x"),
+        "/x" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A redirect chain the crawl continues and that ends on another host
+/// records that URL, so another link redirecting there does not send it
+/// again.
+#[tokio::test]
+async fn a_chain_that_leaves_the_host_records_where_it_ends() {
+    init();
+    let (proxy, _) = start_counted_site(cross_host_chain_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    let pages = pages.await.unwrap();
+    assert_each_once(&pages, &["/"]);
+    assert!(
+        pages.contains(&"http://other.test/x".to_string()),
+        "the chain's end was never sent: {pages:?}"
+    );
+}
+
+fn sitemap_link_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => (
+            200,
+            None,
+            format!(
+                "<html><head><title>t</title>\
+                 <link rel=\"sitemap\" href=\"{HOST}/maps/site.xml\"></head>\
+                 <body></body></html>"
+            ),
+        ),
+        "/maps/site.xml" => sitemap(&["/s"]),
+        "/s" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// Without `/sitemap.xml`, the sitemap named by the root page's
+/// `<link rel="sitemap">` is still crawled, read from the start page.
+#[tokio::test]
+async fn the_root_sitemap_link_is_used_without_fetching_the_root_again() {
+    init();
+    let (proxy, hits) = start_counted_site(sitemap_link_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/s"]);
+    assert_fetched_once(&hits, &["/", "/maps/site.xml", "/s"]);
+}
+
+fn permanent_redirect_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/a".into()]),
+        "/a" => (301, Some("/c".to_string()), String::new()),
+        "/c" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// With the HTTP cache on, a cacheable redirect the crawl stopped at is not
+/// kept, so the next crawl hands it to the crawl loop again instead of
+/// sending the bare redirect.
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn a_cached_crawl_never_sends_a_stopped_redirect() {
+    init();
+    let (proxy, _) = start_counted_site(permanent_redirect_site);
+    let namespace = format!(
+        "dup-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+
+    for round in 0..2 {
+        let mut website = website(&format!("{HOST}/"), &proxy);
+        website
+            .with_ignore_sitemap(true)
+            .with_caching(true)
+            .with_cache_namespace(Some(namespace.clone()));
+        let pages = collect_pages(&mut website);
+
+        bounded(website.crawl_raw()).await;
+        website.unsubscribe();
+
+        let pages = pages.await.unwrap();
+        assert!(
+            pages.iter().all(|(_, _, status)| *status == 200),
+            "round {round} sent a redirect: {pages:?}"
+        );
+        assert_reached(&pages, "/a", "/c");
+    }
 }

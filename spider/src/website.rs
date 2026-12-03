@@ -1533,6 +1533,11 @@ pub struct Website {
     /// crawl may write to it while this one runs.
     #[cfg(feature = "disk")]
     sqlite_external: bool,
+    /// The `href` of the root page's `<link rel="sitemap">`, read from the
+    /// start page when the crawl started at the root: `Some(None)` when the
+    /// root has none, `None` when the crawl did not read it.
+    #[cfg(feature = "sitemap")]
+    root_sitemap_link: Option<Option<String>>,
     /// Was the setup already configured for sync sendable thread use?
     send_configured: bool,
     /// The website requires javascript to load. This will be sent as a hint when http request.
@@ -2169,15 +2174,24 @@ impl Website {
             None => return true,
         };
 
-        if !self.is_allowed_link_default(&target) {
+        self.admit_redirect_url(&target).await
+    }
+
+    /// Store a URL a redirect leads to as visited. Returns `false` when it
+    /// was visited already, so it must not be fetched or sent again. A URL
+    /// the allow and deny lists refuse is not stored and returns `true`.
+    /// Budget and depth are not charged: the fetch that reached the
+    /// redirect paid for them.
+    pub(crate) async fn admit_redirect_url(&mut self, target: &CaseInsensitiveString) -> bool {
+        if !self.is_allowed_link_default(target) {
             return true;
         }
 
-        if self.links_visited.contains(&target) || !self.is_allowed_disk(&target).await {
+        if self.links_visited.contains(target) || !self.is_allowed_disk(target).await {
             return false;
         }
 
-        self.insert_link_unchecked(&target).await
+        self.insert_link_unchecked(target).await
     }
 
     /// Store the start URL as visited in each form a link to it can take:
@@ -2199,40 +2213,68 @@ impl Website {
         }
 
         self.admit_redirect_target(page).await;
+
+        #[cfg(feature = "sitemap")]
+        self.note_root_sitemap_link(page);
+    }
+
+    /// Keep the `<link rel="sitemap">` of a start page that is the root, so
+    /// the sitemap pass does not fetch the root again to look for it.
+    #[cfg(feature = "sitemap")]
+    fn note_root_sitemap_link(&mut self, page: &Page) {
+        let is_root = self.domain_parsed.as_deref().is_some_and(|root| {
+            root.as_str().trim_end_matches('/') == page.get_url().trim_end_matches('/')
+        });
+        let html = page.get_html_bytes_u8();
+        // A spooled or empty body is not read; the sitemap pass fetches it.
+        if is_root && !html.is_empty() {
+            self.root_sitemap_link = Some(sitemap_link_in(html));
+        }
     }
 
     /// On a database shared through [`Self::setup_shared_db`] with
     /// [`Self::with_shared_state`], claim the start URL before it is fetched.
-    /// Returns `false` when another website sharing the database stored it
-    /// first, so this one skips the start page. Returns `true` otherwise.
+    /// [`StartClaim::Taken`] means another website sharing the database
+    /// stored it first, so this one skips the start page.
     #[cfg(feature = "disk")]
-    async fn claim_start_url(&self) -> bool {
+    async fn claim_start_url(&self) -> StartClaim {
         if !(self.shared_disk_enabled() && self.sqlite_external) {
-            return true;
+            return StartClaim::Unclaimed;
         }
         match &self.sqlite {
-            Some(sqlite) => {
-                sqlite
-                    .insert_url(sqlite.get_db_pool().await, self.url.inner())
-                    .await
-            }
-            None => true,
+            Some(sqlite) => match sqlite
+                .try_insert_url(sqlite.get_db_pool().await, self.url.inner())
+                .await
+            {
+                Ok(true) => StartClaim::Held,
+                Ok(false) => StartClaim::Taken,
+                Err(e) => {
+                    // Fetch as before; there is no claim to give back.
+                    log::info!("start URL not claimed: {e}");
+                    StartClaim::Unclaimed
+                }
+            },
+            None => StartClaim::Unclaimed,
         }
     }
 
-    /// Claim the start URL. Always `true` without the `disk` flag.
+    /// Claim the start URL. There is nothing to claim without the `disk` flag.
     #[cfg(not(feature = "disk"))]
-    async fn claim_start_url(&self) -> bool {
-        true
+    async fn claim_start_url(&self) -> StartClaim {
+        StartClaim::Unclaimed
     }
 
-    /// Give back the claim on the start URL after a fetch that should be
-    /// retried, so a later crawl sharing the database can fetch it.
+    /// Give back a claim this website holds on the start URL after a fetch
+    /// that should be retried, so a later crawl sharing the database can
+    /// fetch it. Runs once per claim: after the first call `claim` is
+    /// [`StartClaim::Unclaimed`], so a claim another website made since is
+    /// never deleted.
     #[cfg(feature = "disk")]
-    async fn release_start_url(&self) {
-        if !(self.shared_disk_enabled() && self.sqlite_external) {
+    async fn release_start_url(&self, claim: &mut StartClaim) {
+        if *claim != StartClaim::Held {
             return;
         }
+        *claim = StartClaim::Unclaimed;
         if let Some(sqlite) = &self.sqlite {
             let pool = sqlite.get_db_pool().await;
             if let Err(e) = sqlite.delete_url(pool, self.url.inner()).await {
@@ -2243,7 +2285,9 @@ impl Website {
 
     /// Give back the claim on the start URL. Does nothing without the `disk` flag.
     #[cfg(not(feature = "disk"))]
-    async fn release_start_url(&self) {}
+    async fn release_start_url(&self, claim: &mut StartClaim) {
+        *claim = StartClaim::Unclaimed;
+    }
 
     /// Send the pages that crawl tasks held back because they redirected,
     /// once their final URL is admitted. See [`send_or_hold_page`].
@@ -3190,7 +3234,10 @@ impl Website {
                             } else {
                                 default_policy.redirect(attempt)
                             }
-                        } else if attempt.previous().len() > redirect_limit {
+                        } else if attempt.previous().len() + carried_redirect_hops()
+                            > redirect_limit
+                        {
+                            // Hops a continued chain already followed count too.
                             attempt.error("too many redirects")
                         } else if attempt.status().is_redirection()
                             && (0..initial_redirect_limit)
@@ -3580,6 +3627,7 @@ impl Website {
 
         if self.configuration.cache {
             let mut cache_options = HttpCacheOptions::default();
+            keep_stopped_redirects_out_of_cache(&mut cache_options);
 
             let ns: Option<String> = self
                 .configuration
@@ -3779,6 +3827,7 @@ impl Website {
 
         if self.configuration.cache {
             let mut cache_options = HttpCacheOptions::default();
+            keep_stopped_redirects_out_of_cache(&mut cache_options);
 
             let ns: Option<String> = self
                 .configuration
@@ -4712,7 +4761,8 @@ impl Website {
             .eq(&ProcessLinkStatus::Allowed)
         {
             // A website sharing the database already fetched this start page.
-            if !self.claim_start_url().await {
+            let mut claim = self.claim_start_url().await;
+            if claim == StartClaim::Taken {
                 return Default::default();
             }
 
@@ -4926,14 +4976,11 @@ impl Website {
 
             emit_log(self.url.inner());
 
-            // The retries ran out on a page that should be retried. Give the
-            // claim back so a later crawl sharing the database fetches it.
-            if page.needs_retry() {
-                self.release_start_url().await;
-            }
-
             if let Some(signature) = page.signature {
                 if !self.is_signature_allowed(signature).await {
+                    if page.needs_retry() {
+                        self.release_start_url(&mut claim).await;
+                    }
                     return Default::default();
                 }
                 self.insert_signature(signature).await;
@@ -4946,9 +4993,10 @@ impl Website {
 
             self.insert_start_link(&url, &page).await;
 
-            // Storing the start link wrote the URL again; keep it released.
+            // The retries ran out on a page that should be retried. Give the
+            // claim back so a later crawl sharing the database fetches it.
             if page.needs_retry() {
-                self.release_start_url().await;
+                self.release_start_url(&mut claim).await;
             }
 
             if self.configuration.return_page_links {
@@ -6943,12 +6991,16 @@ impl Website {
             return Default::default();
         }
 
-        let links: HashSet<CaseInsensitiveString> = if self
+        let allowed = self
             .is_allowed_default(self.get_base_link())
-            .eq(&ProcessLinkStatus::Allowed)
-            // A website sharing the database already fetched this start page.
-            && self.claim_start_url().await
-        {
+            .eq(&ProcessLinkStatus::Allowed);
+        let mut claim = if allowed {
+            self.claim_start_url().await
+        } else {
+            StartClaim::Unclaimed
+        };
+        // A website sharing the database already fetched this start page.
+        let links: HashSet<CaseInsensitiveString> = if allowed && claim != StartClaim::Taken {
             let url = self.url.inner();
 
             let mut page = if let Some(seeded_page) = self.build_seed_page() {
@@ -7165,7 +7217,7 @@ impl Website {
             // The retries ran out on a page that should be retried. Give the
             // claim back so a later crawl sharing the database fetches it.
             if page.needs_retry() {
-                self.release_start_url().await;
+                self.release_start_url(&mut claim).await;
             }
 
             let links = if !page_links.is_empty() {
@@ -8699,12 +8751,17 @@ impl Website {
             'outer: loop {
                 #[cfg(all(feature = "agent", feature = "serde"))]
                 self.apply_url_prefilter(&mut links).await;
+                // The prefilter judges links found on pages. A redirect target
+                // is part of a fetch already started, so it stays.
+                links.extend(pending_hops.keys().cloned());
 
                 // One disk lookup for the batch instead of one per link. The
                 // batch holds links before `on_link_find` rewrites them, so a
                 // rewrite needs the per-link check.
                 let check_disk_per_link = !self.prefilter_visited_batch(&mut links).await
                     || self.on_link_find_callback.is_some();
+                // A target the batch lookup found visited is not fetched.
+                pending_hops.retain(|target, _| links.contains(target));
 
                 let mut stream = tokio_stream::iter(std::mem::take(&mut links));
 
@@ -8725,14 +8782,16 @@ impl Website {
                                 break 'outer;
                             }
                             // A redirect a task stopped at. Its target is admitted
-                            // like any link, unless the allow and deny lists refuse
-                            // it: then it is fetched without admission, as the
-                            // redirect was followed before.
+                            // the way a followed redirect's final URL is: by the
+                            // visited check only, with no budget or depth charge.
                             let hop = pending_hops.remove(&link);
-                            let unlisted_hop = hop.is_some() && !self.is_allowed_link_default(&link);
                             let link = if hop.is_some() { link } else { self.rewrite_link(link) };
 
-                            if !unlisted_hop {
+                            if hop.is_some() {
+                                if !self.admit_redirect_url(&link).await {
+                                    continue;
+                                }
+                            } else {
                                 let allowed = self.is_allowed(&link);
 
                                 if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -8741,8 +8800,7 @@ impl Website {
                                 }
 
                                 if allowed.eq(&ProcessLinkStatus::Blocked)
-                                    || ((check_disk_per_link || hop.is_some())
-                                        && !self.is_allowed_disk(&link).await)
+                                    || (check_disk_per_link && !self.is_allowed_disk(&link).await)
                                 {
                                     continue;
                                 }
@@ -8882,6 +8940,8 @@ impl Website {
                                                 if normalize && page.signature.is_none() {
                                                     page.signature.replace(crate::utils::hash_html(page.get_html_bytes_u8()).await);
                                                 }
+                                                // A cached page can end a redirect chain too.
+                                                let unadmitted = report_chain_page(&mut page);
                                                 if let Some(ref cb) = on_should_crawl_callback {
                                                     if !cb.call(&page) {
                                                         page.blocked_crawl = true;
@@ -8891,7 +8951,7 @@ impl Website {
                                                     }
                                                 }
                                                 let signature = page.signature;
-                                                send_or_hold_page(&shared.2, page, &shared.4, Some(&held_tx)).await;
+                                                finish_crawl_page(&shared.2, page, &shared.4, Some(&held_tx), unadmitted).await;
                                                 drop(permit);
                                                 return (links, signature);
                                             }
@@ -9451,6 +9511,14 @@ impl Website {
                                         }
                                     }
 
+                                    // The fetch stopped at a same-host redirect: the
+                                    // loop fetches its target if it is not visited.
+                                    if hand_off_redirect_hop(&page, &hop_tx) {
+                                        drop(permit);
+                                        return Default::default();
+                                    }
+                                    let unadmitted = report_chain_page(&mut page);
+
                                     // Store ETag / Last-Modified from response for future conditional requests.
                                     #[cfg(feature = "etag_cache")]
                                     if let Some(ref ec) = etag_cache_ref {
@@ -9506,13 +9574,9 @@ impl Website {
 
                                     let signature = page.signature;
 
-                                    let sent = finish_crawl_page(&shared.2, page, &shared.4, Some(&held_tx), &hop_tx).await;
+                                    finish_crawl_page(&shared.2, page, &shared.4, Some(&held_tx), unadmitted).await;
 
                                     drop(permit);
-
-                                    if !sent {
-                                        return Default::default();
-                                    }
 
                                     (links, signature)
                                 }));
@@ -10527,6 +10591,8 @@ impl Website {
             'outer: loop {
                 #[cfg(all(feature = "agent", feature = "serde"))]
                 self.apply_url_prefilter(&mut links).await;
+                // Redirect targets are not the prefilter's to drop.
+                links.extend(pending_hops.keys().cloned());
 
                 let mut stream = tokio_stream::iter(std::mem::take(&mut links));
 
@@ -10544,12 +10610,15 @@ impl Website {
                                 break 'outer;
                             }
                             // See the HTTP loop: a stopped redirect's target is
-                            // admitted like a link unless the lists refuse it.
+                            // admitted by the visited check only.
                             let hop = pending_hops.remove(&link);
-                            let unlisted_hop = hop.is_some() && !website.is_allowed_link_default(&link);
                             let link = if hop.is_some() { link } else { website.rewrite_link(link) };
 
-                            if !unlisted_hop {
+                            if hop.is_some() {
+                                if !website.admit_redirect_url(&link).await {
+                                    continue;
+                                }
+                            } else {
                                 let allowed = website.is_allowed(&link);
 
                                 if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -10851,6 +10920,15 @@ impl Website {
                                         }
                                     }
 
+                                    // The fetch stopped at a same-host redirect: the
+                                    // loop fetches its target if it is not visited.
+                                    if hand_off_redirect_hop(&page, &hop_tx) {
+                                        drop(permit);
+                                        return Default::default();
+                                    }
+                                    let unadmitted = report_chain_page(&mut page);
+
+
                                     if return_page_links {
                                         page.page_links = links_pages.filter(|pages| !pages.is_empty()).map(Box::new);
                                     }
@@ -10896,13 +10974,9 @@ impl Website {
 
                                     let signature = page.signature;
 
-                                    let sent = finish_crawl_page(&shared.2, page, &shared.4, None, &hop_tx).await;
+                                    finish_crawl_page(&shared.2, page, &shared.4, None, unadmitted).await;
 
                                     drop(permit);
-
-                                    if !sent {
-                                        return Default::default();
-                                    }
 
                                     (links, signature)
                                 }));
@@ -12212,6 +12286,8 @@ impl Website {
             'outer: loop {
                 #[cfg(all(feature = "agent", feature = "serde"))]
                 self.apply_url_prefilter(&mut links).await;
+                // Redirect targets are not the prefilter's to drop.
+                links.extend(pending_hops.keys().cloned());
 
                 let mut stream = tokio_stream::iter(std::mem::take(&mut links));
 
@@ -12238,12 +12314,15 @@ impl Website {
                             }
 
                             // See the HTTP loop: a stopped redirect's target is
-                            // admitted like a link unless the lists refuse it.
+                            // admitted by the visited check only.
                             let hop = pending_hops.remove(&link);
-                            let unlisted_hop = hop.is_some() && !self.is_allowed_link_default(&link);
                             let link = if hop.is_some() { link } else { self.rewrite_link(link) };
 
-                            if !unlisted_hop {
+                            if hop.is_some() {
+                                if !self.admit_redirect_url(&link).await {
+                                    continue;
+                                }
+                            } else {
                                 let allowed = self.is_allowed(&link);
 
                                 if allowed.eq(&ProcessLinkStatus::BudgetExceeded) {
@@ -12425,6 +12504,15 @@ impl Website {
                                         .await;
                                     }
 
+                                    // The fetch stopped at a same-host redirect: the
+                                    // loop fetches its target if it is not visited.
+                                    // Checked before link discovery, which can render
+                                    // the page in a browser that follows the redirect.
+                                    if hand_off_redirect_hop(&page, &hop_tx) {
+                                        drop(permit);
+                                        return Default::default();
+                                    }
+
                                     if add_external {
                                         page.set_external(
                                             shared
@@ -12491,6 +12579,8 @@ impl Website {
                                         }
                                     }
 
+                                    let unadmitted = report_chain_page(&mut page);
+
                                     if let Some(ref cb) = on_should_crawl_callback {
                                         if !cb.call(&page) {
                                             page.blocked_crawl = true;
@@ -12502,13 +12592,9 @@ impl Website {
 
                                     let signature = page.signature;
 
-                                    let sent = finish_crawl_page(&shared.2, page, &shared.3, Some(&held_tx), &hop_tx).await;
+                                    finish_crawl_page(&shared.2, page, &shared.3, Some(&held_tx), unadmitted).await;
 
                                     drop(permit);
-
-                                    if !sent {
-                                        return Default::default();
-                                    }
 
                                     (links, signature)
                                 }));
@@ -13502,15 +13588,28 @@ impl Website {
         let mut valid = !*attempted_correct;
 
         // The root page is fetched only to look for a sitemap link. When the
-        // crawl already visited it, fetching it again downloads a page this
-        // crawl has, so give up on the sitemap instead.
+        // crawl started at the root, its start page already answered that,
+        // so use the answer instead of downloading the root again. A root
+        // the crawl reached some other way is still fetched for it.
         if valid {
-            if let Some(domain) = &self.domain_parsed {
+            if let (Some(domain), Some(found)) = (
+                self.domain_parsed.as_deref(),
+                self.root_sitemap_link.as_ref(),
+            ) {
                 let root = CaseInsensitiveString::new(domain.as_str());
                 if self.links_visited.contains(&root) || !self.is_allowed_disk(&root).await {
-                    *first_request = true;
-                    *attempted_correct = true;
-                    return false;
+                    // The same outcome as reading the link from a fetch below.
+                    match found {
+                        Some(sitemap) => {
+                            if sitemap.is_empty() || domain.join(sitemap).is_err() {
+                                *first_request = true;
+                            }
+                            *sitemap_url = Box::new(sitemap.as_str().into());
+                            *attempted_correct = true;
+                        }
+                        None => *first_request = true,
+                    }
+                    return true;
                 }
             }
         }
@@ -13731,14 +13830,9 @@ impl Website {
                     }
                     Ok(SitemapFetch::Hop(hop)) => {
                         let target = CaseInsensitiveString::new(&hop.target);
-                        // A target the allow and deny lists refuse is fetched
-                        // without admission, as the redirect was followed before.
-                        let fetch = !self.is_allowed_link_default(&target)
-                            || (self.is_allowed(&target) == ProcessLinkStatus::Allowed
-                                && self.is_allowed_disk(&target).await
-                                && self.insert_link(&target).await);
-
-                        if !fetch {
+                        // Admitted like a followed redirect's final URL: the
+                        // visited check only, with no budget or depth charge.
+                        if !self.admit_redirect_url(&target).await {
                             continue;
                         }
 
@@ -15621,6 +15715,40 @@ impl Website {
 /// Same-host redirects `Policy::default` follows before it refuses.
 const STRICT_SAME_HOST_HOPS: usize = 10;
 
+/// The `href` of the first `<link rel="sitemap">` in `html`.
+#[cfg(feature = "sitemap")]
+fn sitemap_link_in(html: &[u8]) -> Option<String> {
+    let found = std::cell::RefCell::new(None);
+    let mut rewriter = lol_html::HtmlRewriter::new(
+        lol_html::Settings {
+            element_content_handlers: vec![lol_html::element!(r#"link[rel="sitemap"]"#, |el| {
+                let mut found = found.borrow_mut();
+                if found.is_none() {
+                    *found = el.get_attribute("href");
+                }
+                Ok(())
+            })],
+            adjust_charset_on_meta_tag: false,
+            ..lol_html::Settings::new()
+        },
+        |_: &[u8]| {},
+    );
+    // `end` consumes the rewriter, which releases its borrow of `found`.
+    let _ = rewriter.write(html).and_then(|_| rewriter.end());
+    found.into_inner()
+}
+
+/// A website's claim on its start URL in a shared database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartClaim {
+    /// No shared database, or the claim could not be written: fetch as before.
+    Unclaimed,
+    /// This website stored the start URL and fetches it.
+    Held,
+    /// Another website sharing the database stored it first.
+    Taken,
+}
+
 /// A same-host redirect a crawl task stopped at instead of following. The
 /// crawl loop admits `target` like any link and fetches it only when that
 /// admission stores it, so a URL already visited is not downloaded again.
@@ -15654,6 +15782,26 @@ tokio::task_local! {
     /// Set only inside crawl tasks that hand redirects back to their loop.
     /// Every other fetch follows redirects as before.
     static REDIRECT_HOP: std::cell::RefCell<HopCapture>;
+}
+
+/// Keep the redirect a crawl task stopped at out of the HTTP cache. The
+/// cache sits above the client, so it would store the redirect response and
+/// later serve it without asking the redirect policy: no hop would be
+/// recorded and the redirect would arrive as an empty page.
+#[cfg(feature = "cache_request")]
+fn keep_stopped_redirects_out_of_cache(options: &mut HttpCacheOptions) {
+    options.response_cache_mode_fn = Some(Arc::new(|_, response| {
+        let redirect = (300..400).contains(&response.status);
+        (redirect && redirect_hop_stopped()).then_some(CacheMode::NoStore)
+    }));
+}
+
+/// The current crawl task's fetch stopped at a redirect.
+#[cfg(feature = "cache_request")]
+fn redirect_hop_stopped() -> bool {
+    REDIRECT_HOP
+        .try_with(|capture| capture.borrow().stopped.is_some())
+        .unwrap_or(false)
 }
 
 /// Redirects followed before the current fetch, or 0 outside a crawl task.
@@ -15749,41 +15897,57 @@ fn redirect_hop_origin() -> Option<String> {
         .flatten()
 }
 
-/// The end of a crawl task whose fetch ran under [`with_hop_capture`].
-///
-/// Returns `false` when the fetch stopped at a redirect: the hop goes to the
-/// crawl loop and the redirect response is not sent. A fetch that continues
-/// a chain reports the URL the chain started at, with the URL it ended at as
-/// its redirect destination. Its target was admitted before the fetch, so it
-/// is sent at once. Any other page goes through [`send_or_hold_page`].
+/// Hand the redirect the current crawl task stopped at to its crawl loop.
+/// Returns `true` when `page` is the response of that redirect: the task
+/// then drops it, before any callback or extraction sees it. Only a
+/// redirect response stands for the hop, so a page another path fetched
+/// after the stop (a browser render that followed the redirect itself) is
+/// kept.
+fn hand_off_redirect_hop(page: &Page, hops: &HopSender) -> bool {
+    if !page.status_code.is_redirection() {
+        return false;
+    }
+    match take_redirect_hop(page.get_url()) {
+        Some(hop) => hops.send(hop).is_ok(),
+        None => false,
+    }
+}
+
+/// Report a page that continues a redirect chain under the URL the chain
+/// started at. Returns `true` when the fetch then left the host through a
+/// redirect it followed, so the page carries a final URL nobody admitted.
+fn report_chain_page(page: &mut Page) -> bool {
+    match redirect_hop_origin() {
+        Some(origin) => {
+            // The fetched URL was admitted before the fetch. A URL the fetch
+            // went on to is not, unless it is the fetched one.
+            let crossed = redirect_target(page).is_some();
+            report_hop_origin(page, origin);
+            crossed
+        }
+        None => redirect_target(page).is_some(),
+    }
+}
+
+/// Send the page of a crawl task whose fetch ran under [`with_hop_capture`].
+/// `unadmitted` is what [`report_chain_page`] returned for it: such a page
+/// goes through [`send_or_hold_page`] so its final URL is admitted first,
+/// and any other page is sent at once.
 async fn finish_crawl_page(
     channel: &Option<(
         tokio::sync::broadcast::Sender<Page>,
         std::sync::Arc<tokio::sync::broadcast::Receiver<Page>>,
     )>,
-    mut page: Page,
+    page: Page,
     channel_guard: &Option<ChannelGuard>,
     held: Option<&HeldPages>,
-    hops: &HopSender,
-) -> bool {
-    // Only a redirect response stands for the hop. A page some other path
-    // fetched after the stop (a browser render that followed the redirect
-    // itself) is sent as before.
-    if let Some(hop) = take_redirect_hop(page.get_url()) {
-        if page.status_code.is_redirection() && hops.send(hop).is_ok() {
-            return false;
-        }
+    unadmitted: bool,
+) {
+    if unadmitted {
+        send_or_hold_page(channel, page, channel_guard, held).await
+    } else {
+        channel_send_page(channel, page, channel_guard).await
     }
-
-    match redirect_hop_origin() {
-        Some(origin) => {
-            report_hop_origin(&mut page, origin);
-            channel_send_page(channel, page, channel_guard).await;
-        }
-        None => send_or_hold_page(channel, page, channel_guard, held).await,
-    }
-
-    true
 }
 
 /// How a sitemap entry's fetch task ended.
@@ -15885,10 +16049,8 @@ async fn fetch_sitemap_entry(
         }
     }
 
-    if let Some(origin) = redirect_hop_origin() {
-        // The target was admitted before this fetch.
-        report_hop_origin(&mut page, origin);
-    } else if redirect_target(&page).is_some() {
+    // A final URL nobody admitted yet goes back to the loop to be admitted.
+    if report_chain_page(&mut page) {
         return SitemapFetch::Redirected(page);
     }
 
