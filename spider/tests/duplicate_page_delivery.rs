@@ -662,8 +662,8 @@ async fn a_restart_on_a_shared_database_does_not_fetch_the_start_page_again() {
 
     let mut urls = first_pages.await.unwrap();
     urls.extend(sibling_pages.await.unwrap());
-    assert_each_once(&urls, &["/", "/p0", "/p4"]);
     assert_fetched_once(&hits, &["/", "/p0", "/p1", "/p2", "/p3", "/p4"]);
+    assert_each_once(&urls, &["/", "/p0", "/p4"]);
 }
 
 fn retry_start_site(path: &str, before: usize) -> Reply {

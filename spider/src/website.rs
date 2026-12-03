@@ -15625,6 +15625,7 @@ const STRICT_SAME_HOST_HOPS: usize = 10;
 /// crawl loop admits `target` like any link and fetches it only when that
 /// admission stores it, so a URL already visited is not downloaded again.
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "decentralized", allow(dead_code))]
 pub(crate) struct PendingHop {
     /// The URL the redirect chain started at. The page fetched at the end of
     /// the chain reports it as its URL.
@@ -15681,8 +15682,33 @@ fn capture_redirect_hop(target: &Url, previous: &[Url]) -> bool {
             .is_ok()
 }
 
+/// Report the URL a redirect chain started at as the page's URL, with the
+/// URL it ended at as its redirect destination.
+#[cfg(not(feature = "decentralized"))]
+fn report_hop_origin(page: &mut Page, origin: String) {
+    let reached = page.get_url_final().to_string();
+    page.final_redirect_destination = Some(reached);
+    page.set_url(origin);
+}
+
+/// Workers fetch the pages and follow redirects themselves, so there is no
+/// chain to report.
+#[cfg(feature = "decentralized")]
+fn report_hop_origin(_page: &mut Page, _origin: String) {}
+
+/// Pages come from workers, which follow redirects themselves, so the fetch
+/// runs as before.
+#[cfg(feature = "decentralized")]
+fn with_hop_capture<F: std::future::Future>(
+    _hop: Option<&PendingHop>,
+    fetch: F,
+) -> impl std::future::Future<Output = F::Output> {
+    fetch
+}
+
 /// Run a crawl task's fetch so that the redirect policy stops at same-host
 /// redirects. `hop` is the redirect this fetch continues, if any.
+#[cfg(not(feature = "decentralized"))]
 fn with_hop_capture<F: std::future::Future>(
     hop: Option<&PendingHop>,
     fetch: F,
@@ -15751,9 +15777,7 @@ async fn finish_crawl_page(
 
     match redirect_hop_origin() {
         Some(origin) => {
-            let reached = page.get_url_final().to_string();
-            page.final_redirect_destination = Some(reached);
-            page.set_url(origin);
+            report_hop_origin(&mut page, origin);
             channel_send_page(channel, page, channel_guard).await;
         }
         None => send_or_hold_page(channel, page, channel_guard, held).await,
@@ -15863,9 +15887,7 @@ async fn fetch_sitemap_entry(
 
     if let Some(origin) = redirect_hop_origin() {
         // The target was admitted before this fetch.
-        let reached = page.get_url_final().to_string();
-        page.final_redirect_destination = Some(reached);
-        page.set_url(origin);
+        report_hop_origin(&mut page, origin);
     } else if redirect_target(&page).is_some() {
         return SitemapFetch::Redirected(page);
     }
