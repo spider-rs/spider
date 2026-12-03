@@ -1,5 +1,6 @@
 //! Each page a crawl finds must reach the subscriber once, counted by its
-//! final URL.
+//! final URL, and the fetch-once cases also require that the origin server
+//! is asked for each page once.
 //!
 //! The site is served by a local HTTP proxy under the name `dup.test`. A
 //! redirect to a loopback address is refused by the redirect guard, so the
@@ -12,7 +13,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::Once;
+use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use spider::website::Website;
@@ -67,17 +68,36 @@ fn mesh(count: usize) -> Vec<String> {
     (0..count).map(|i| format!("/p{i}")).collect()
 }
 
+/// Requests the origin server answered, by path.
+type Hits = Arc<Mutex<HashMap<String, usize>>>;
+
 /// Starts a local HTTP proxy that serves `route` for every path of
 /// `dup.test`. Returns the proxy URL.
 fn start_site(route: fn(&str) -> Reply) -> String {
+    start_counted_site(move |path, _| route(path)).0
+}
+
+/// Starts a local HTTP proxy that serves `route` for every path of
+/// `dup.test` and counts the requests per path. `route` gets the path and
+/// how many times it was requested before. Returns the proxy URL and the
+/// counts.
+fn start_counted_site<F>(route: F) -> (String, Hits)
+where
+    F: Fn(&str, usize) -> Reply + Send + Sync + 'static,
+{
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let hits: Hits = Default::default();
+    let route = Arc::new(route);
+    let counts = hits.clone();
 
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else {
                 continue;
             };
+            let route = route.clone();
+            let counts = counts.clone();
             std::thread::spawn(move || {
                 let mut request = Vec::new();
                 let mut buf = [0u8; 4096];
@@ -94,10 +114,17 @@ fn start_site(route: fn(&str) -> Reply) -> String {
                     Some((_, rest)) => rest.find('/').map_or("/", |at| &rest[at..]),
                     None => target,
                 };
-                let (status, location, body) = route(path);
+                let before = {
+                    let mut counts = counts.lock().unwrap();
+                    let count = counts.entry(path.to_string()).or_default();
+                    *count += 1;
+                    *count - 1
+                };
+                let (status, location, body) = route(path, before);
                 let reason = match status {
                     200 => "OK",
                     302 => "Found",
+                    503 => "Service Unavailable",
                     _ => "Not Found",
                 };
                 let content_type = if body.starts_with("<?xml") {
@@ -117,7 +144,24 @@ fn start_site(route: fn(&str) -> Reply) -> String {
         }
     });
 
-    format!("http://127.0.0.1:{port}")
+    (format!("http://127.0.0.1:{port}"), hits)
+}
+
+/// How many times the origin server answered `path`.
+fn hits_of(hits: &Hits, path: &str) -> usize {
+    hits.lock().unwrap().get(path).copied().unwrap_or_default()
+}
+
+/// Every path in `paths` reached the origin server exactly once.
+fn assert_fetched_once(hits: &Hits, paths: &[&str]) {
+    let counts = hits.lock().unwrap().clone();
+    for path in paths {
+        assert_eq!(
+            counts.get(*path).copied().unwrap_or_default(),
+            1,
+            "{path} fetched a number of times other than once: {counts:?}"
+        );
+    }
 }
 
 fn website(start: &str, proxy: &str) -> Website {
@@ -443,4 +487,272 @@ async fn a_stored_signature_is_not_allowed() {
     website.insert_signature(42).await;
     assert!(!website.is_signature_allowed(42).await);
     assert!(website.is_signature_allowed(7).await);
+}
+
+// Fetch once: the origin server is asked for each page once.
+
+/// Websites at `starts` that share one database, and the path of that
+/// database. See [`shared_pair`].
+async fn shared_websites(starts: &[&str], proxy: &str) -> (Vec<Website>, String) {
+    let mut websites: Vec<Website> = starts
+        .iter()
+        .map(|start| website(&format!("{HOST}{start}"), proxy))
+        .collect();
+    let mut db = websites[0].setup_database_handler();
+    db.set_persisted(true);
+    db.get_db_pool().await;
+    let db_path = spider::features::disk::get_db_path(&db.crawl_id);
+    for website in websites.iter_mut() {
+        website.setup_shared_db(Box::new((*db).clone()));
+        website.with_shared_state(true).with_ignore_sitemap(true);
+    }
+    (websites, db_path)
+}
+
+fn visited_target_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/c".into(), "/a".into()]),
+        "/a" => redirect("/c"),
+        "/c" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// `/a` redirects to `/c`, which the crawl visits through a link. The
+/// client followed the redirect inside the fetch of `/a`, so `/c` was
+/// downloaded twice.
+#[tokio::test]
+async fn a_redirect_to_a_visited_page_does_not_fetch_it() {
+    init();
+    let (proxy, hits) = start_counted_site(visited_target_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/c"]);
+    assert_fetched_once(&hits, &["/", "/a", "/c"]);
+}
+
+fn two_redirects_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/a".into(), "/b".into()]),
+        "/a" | "/b" => redirect("/c"),
+        "/c" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// `/a` and `/b` redirect to `/c` and are fetched at the same time. Both
+/// fetches followed the redirect, so `/c` was downloaded twice.
+#[tokio::test]
+async fn two_redirects_in_flight_fetch_the_target_once() {
+    init();
+    let (proxy, hits) = start_counted_site(two_redirects_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true);
+    let mut rx = website.subscribe(1024);
+    let pages = tokio::spawn(async move {
+        let mut pages = Vec::new();
+        while let Ok(page) = rx.recv().await {
+            pages.push((page.get_url().to_string(), page.get_url_final().to_string()));
+        }
+        pages
+    });
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    let pages = pages.await.unwrap();
+    let finals: Vec<String> = pages.iter().map(|(_, end)| end.clone()).collect();
+    assert_each_once(&finals, &["/", "/c"]);
+    assert_fetched_once(&hits, &["/", "/a", "/b", "/c"]);
+
+    // The page of `/c` reports the link that led to it.
+    let (url, _) = pages
+        .iter()
+        .find(|(_, end)| end == &format!("{HOST}/c"))
+        .unwrap();
+    assert!(
+        [format!("{HOST}/a"), format!("{HOST}/b")].contains(url),
+        "{url}"
+    );
+}
+
+fn sitemap_hop_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/c".into()]),
+        "/sitemap.xml" => sitemap(&["/r"]),
+        "/r" => redirect("/c"),
+        "/c" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A sitemap entry redirects to a page the link crawl fetched. The sitemap
+/// fetch followed the redirect and downloaded that page again.
+#[tokio::test]
+async fn a_sitemap_redirect_to_a_fetched_page_does_not_fetch_it() {
+    init();
+    let (proxy, hits) = start_counted_site(sitemap_hop_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/c"]);
+    assert_fetched_once(&hits, &["/", "/r", "/c"]);
+}
+
+fn no_sitemap_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/a".into()]),
+        "/a" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// Without `/sitemap.xml`, the sitemap pass fetched `/` again to look for a
+/// sitemap link, though the link crawl had fetched it.
+#[tokio::test]
+async fn a_missing_sitemap_does_not_fetch_the_root_again() {
+    init();
+    let (proxy, hits) = start_counted_site(no_sitemap_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    let pages = collect(&mut website);
+
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+
+    assert_each_once(&pages.await.unwrap(), &["/", "/a"]);
+    assert_fetched_once(&hits, &["/", "/a", "/sitemap.xml"]);
+}
+
+fn restart_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&mesh(5)),
+        p if p.starts_with("/p") => html(&mesh(5)),
+        _ => not_found(),
+    }
+}
+
+/// Websites sharing a database start at the same URL: one crawls, is
+/// cleared with `clear()` and crawls again, then a sibling crawls. The
+/// start page was fetched by every crawl.
+#[tokio::test]
+async fn a_restart_on_a_shared_database_does_not_fetch_the_start_page_again() {
+    init();
+    let (proxy, hits) = start_counted_site(restart_site);
+    let (mut websites, db_path) = shared_websites(&["/", "/"], &proxy).await;
+    let mut sibling = websites.pop().unwrap();
+    let mut first = websites.pop().unwrap();
+    let first_pages = collect(&mut first);
+    let sibling_pages = collect(&mut sibling);
+
+    bounded(first.crawl_raw()).await;
+    first.clear();
+    bounded(first.crawl_raw()).await;
+    bounded(sibling.crawl_raw()).await;
+    first.unsubscribe();
+    sibling.unsubscribe();
+    let _ = std::fs::remove_file(db_path);
+
+    let mut urls = first_pages.await.unwrap();
+    urls.extend(sibling_pages.await.unwrap());
+    assert_each_once(&urls, &["/", "/p0", "/p4"]);
+    assert_fetched_once(&hits, &["/", "/p0", "/p1", "/p2", "/p3", "/p4"]);
+}
+
+fn retry_start_site(path: &str, before: usize) -> Reply {
+    match path {
+        "/" if before == 0 => (503, None, "busy".to_string()),
+        "/" => html(&["/a".into()]),
+        "/a" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// A start page that answers 503 gives its claim on a shared database back,
+/// so the next crawl fetches it.
+#[tokio::test]
+async fn a_retryable_start_page_is_fetched_again() {
+    init();
+    let (proxy, hits) = start_counted_site(retry_start_site);
+    let (mut websites, db_path) = shared_websites(&["/"], &proxy).await;
+    let mut website = websites.pop().unwrap();
+    website.with_retry(0);
+    let mut rx = website.subscribe(1024);
+    let pages = tokio::spawn(async move {
+        let mut pages = Vec::new();
+        while let Ok(page) = rx.recv().await {
+            pages.push((page.get_url_final().to_string(), page.status_code.as_u16()));
+        }
+        pages
+    });
+
+    bounded(website.crawl_raw()).await;
+    bounded(website.crawl_raw()).await;
+    website.unsubscribe();
+    let _ = std::fs::remove_file(db_path);
+
+    let pages = pages.await.unwrap();
+    assert!(
+        pages.contains(&(format!("{HOST}/"), 200)),
+        "start page never sent with 200: {pages:?}"
+    );
+    assert_eq!(hits_of(&hits, "/"), 2);
+    assert_eq!(hits_of(&hits, "/a"), 1);
+}
+
+fn redirect_chain_site(path: &str, _: usize) -> Reply {
+    match path {
+        "/" => html(&["/r1".into()]),
+        "/r1" => redirect("/r2"),
+        "/r2" => redirect("/r3"),
+        "/r3" => redirect("/r4"),
+        "/r4" => redirect("/end"),
+        "/end" => html(&[]),
+        _ => not_found(),
+    }
+}
+
+/// The redirect limit counts every hop of a chain, also when the crawl loop
+/// fetches each hop as its own request.
+#[tokio::test]
+async fn the_redirect_limit_still_holds() {
+    init();
+    let (proxy, hits) = start_counted_site(redirect_chain_site);
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true).with_redirect_limit(2);
+
+    bounded(website.crawl_raw()).await;
+
+    assert_fetched_once(&hits, &["/r1", "/r2", "/r3"]);
+    assert_eq!(hits_of(&hits, "/r4"), 0);
+    assert_eq!(hits_of(&hits, "/end"), 0);
+}
+
+/// A redirect to an internal address is still refused.
+#[tokio::test]
+async fn a_redirect_to_an_internal_address_is_still_refused() {
+    init();
+    let (internal, internal_hits) = start_counted_site(|_, _| html(&[]));
+    let internal = format!("{internal}/y");
+    let (proxy, hits) = start_counted_site(move |path, _| match path {
+        "/" => html(&["/x".into()]),
+        "/x" => redirect(&internal),
+        _ => not_found(),
+    });
+    let mut website = website(&format!("{HOST}/"), &proxy);
+    website.with_ignore_sitemap(true);
+
+    bounded(website.crawl_raw()).await;
+
+    assert_fetched_once(&hits, &["/", "/x"]);
+    // A request the guard let through reaches the proxy or the internal server.
+    assert_eq!(hits_of(&hits, "/y"), 0);
+    assert_eq!(hits_of(&internal_hits, "/y"), 0);
 }
