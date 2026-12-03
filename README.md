@@ -1,11 +1,10 @@
 <p align="center">
-  <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=hero">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/spider-rs/spider/main/assets/hero-dark.svg">
-      <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/hero-light.svg" alt="Spider. A web crawler and scraper in Rust. The engine behind Spider Cloud." width="820">
-    </picture>
-  </a>
+  <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/spider-mark.svg" width="64" height="64" alt="Spider">
 </p>
+
+<h1 align="center">Spider</h1>
+
+<p align="center">A web crawler and scraper for Rust.</p>
 
 <p align="center">
   <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/v/spider.svg" alt="Crates.io version"></a>
@@ -21,16 +20,7 @@
   <a href="https://discord.spider.cloud">Discord</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-dark.svg">
-      <img src="https://raw.githubusercontent.com/spider-rs/spider/main/assets/proof-light.svg" alt="This crate: over 30,000 pages a second on a local crawl. Spider Cloud: 99.9% of 1,000 URLs returned, 45 ms to first result." width="820">
-    </picture>
-  </a>
-</p>
-
-<p align="center"><sub>The crate crawled 10,000 pages on loopback in 0.28 s, and 100,000 in 3.9 s, on an Apple M1 Max. <a href="https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md">Run it yourself.</a> Spider Cloud figures are from a 1,000 URL run on February 11, 2026, <a href="https://spider.cloud/benchmarks/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=proof-caption">with its method</a>.</sub></p>
+Spider crawls a site concurrently and hands you each page as it lands. It fetches over plain HTTP, and with the `chrome` feature it renders pages that need JavaScript in headless Chrome. On an Apple M1 Max it crawled 100,000 pages over loopback in 3.9 seconds. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the setup.
 
 ## Quickstart
 
