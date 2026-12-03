@@ -384,6 +384,7 @@ fn extract_inner_reqwest_error(err: &crate::client::Error) -> Option<&reqwest::E
 /// safety net (e.g. the cache-wrap regex).
 ///
 /// Mirrors the same precedence order as the main classifier:
+///   0. `is_redirect()` → TOO_MANY_REDIRECTS_ERROR (310), a refused hop
 ///   1. `is_timeout()` → CONNECTION_TIMEOUT_ERROR (504)
 ///   2. `is_connect()` with kernel-level kind inspection (refused/aborted/
 ///      reset/host-unreachable/timed-out)
@@ -397,6 +398,10 @@ fn extract_inner_reqwest_error(err: &crate::client::Error) -> Option<&reqwest::E
 fn classify_reqwest_error_borrowed(err: &reqwest::Error) -> Option<StatusCode> {
     use std::error::Error;
 
+    // A hop the redirect policy refused, as in the main classifier.
+    if err.is_redirect() {
+        return Some(*TOO_MANY_REDIRECTS_ERROR);
+    }
     if err.is_timeout() {
         return Some(*CONNECTION_TIMEOUT_ERROR);
     }
@@ -1734,6 +1739,13 @@ pub(crate) fn get_error_http_status_code(err: &crate::client::Error) -> StatusCo
 
     if let Some(status) = err.status() {
         return status;
+    }
+
+    // The redirect policy refused a hop: an internal address, or a chain
+    // past the limit. The next attempt would make the same decision, so
+    // this maps to the permanent 310 rather than the retryable catch-all.
+    if err.is_redirect() {
+        return *TOO_MANY_REDIRECTS_ERROR;
     }
 
     if err.is_timeout() {
