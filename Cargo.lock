@@ -1174,8 +1174,8 @@ name = "benches"
 version = "0.0.0"
 dependencies = [
  "criterion",
- "spider 2.54.4",
- "spider_utils 2.54.4",
+ "spider 2.54.5",
+ "spider_utils 2.54.5",
 ]
 
 [[package]]
@@ -9720,6 +9720,50 @@ dependencies = [
 [[package]]
 name = "spider"
 version = "2.54.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56e905debbc2758408ff210c267199f3c1feaf9e9543b65600dcdc03e3faf689"
+dependencies = [
+ "ahash",
+ "aho-corasick",
+ "arc-swap",
+ "async-trait",
+ "auto_encoder 0.2.4",
+ "bytes",
+ "case_insensitive_string",
+ "dashmap",
+ "h2",
+ "hashbrown 0.17.2",
+ "lazy_static",
+ "libc",
+ "log",
+ "lol_html",
+ "memchr",
+ "num_cpus",
+ "percent-encoding",
+ "phf 0.13.1",
+ "pin-project-lite",
+ "quick-xml",
+ "regex",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "serde_regex",
+ "simdutf8",
+ "smallvec",
+ "spider_agent_types 2.54.4",
+ "spider_fingerprint",
+ "string-interner",
+ "string_concat",
+ "strum 0.28.0",
+ "tokio",
+ "tokio-stream",
+ "tower",
+ "url",
+]
+
+[[package]]
+name = "spider"
+version = "2.54.5"
 dependencies = [
  "ahash",
  "aho-corasick",
@@ -9781,7 +9825,7 @@ dependencies = [
  "sonic-rs",
  "spider-http-cache-reqwest",
  "spider_agent",
- "spider_agent_types 2.54.4",
+ "spider_agent_types 2.54.5",
  "spider_fingerprint",
  "spider_firewall",
  "spider_network_blocker",
@@ -9806,50 +9850,6 @@ dependencies = [
  "wreq",
  "wreq-util",
  "zerocopy",
-]
-
-[[package]]
-name = "spider"
-version = "2.54.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56e905debbc2758408ff210c267199f3c1feaf9e9543b65600dcdc03e3faf689"
-dependencies = [
- "ahash",
- "aho-corasick",
- "arc-swap",
- "async-trait",
- "auto_encoder 0.2.4",
- "bytes",
- "case_insensitive_string",
- "dashmap",
- "h2",
- "hashbrown 0.17.2",
- "lazy_static",
- "libc",
- "log",
- "lol_html",
- "memchr",
- "num_cpus",
- "percent-encoding",
- "phf 0.13.1",
- "pin-project-lite",
- "quick-xml",
- "regex",
- "reqwest 0.13.5",
- "serde",
- "serde_json",
- "serde_regex",
- "simdutf8",
- "smallvec",
- "spider_agent_types 2.54.4 (registry+https://github.com/rust-lang/crates.io-index)",
- "spider_fingerprint",
- "string-interner",
- "string_concat",
- "strum 0.28.0",
- "tokio",
- "tokio-stream",
- "tower",
- "url",
 ]
 
 [[package]]
@@ -9903,7 +9903,7 @@ dependencies = [
 
 [[package]]
 name = "spider_agent"
-version = "2.54.4"
+version = "2.54.5"
 dependencies = [
  "aho-corasick",
  "async-trait",
@@ -9932,7 +9932,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spider_agent_html",
- "spider_agent_types 2.54.4",
+ "spider_agent_types 2.54.5",
  "spider_skills",
  "tempfile",
  "thirtyfour",
@@ -9942,24 +9942,13 @@ dependencies = [
 
 [[package]]
 name = "spider_agent_html"
-version = "2.54.4"
+version = "2.54.5"
 dependencies = [
  "aho-corasick",
  "lol_html",
  "serde",
  "serde_json",
- "spider_agent_types 2.54.4",
-]
-
-[[package]]
-name = "spider_agent_types"
-version = "2.54.4"
-dependencies = [
- "aho-corasick",
- "llm_models_spider",
- "memchr",
- "serde",
- "serde_json",
+ "spider_agent_types 2.54.5",
 ]
 
 [[package]]
@@ -9976,8 +9965,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "spider_agent_types"
+version = "2.54.5"
+dependencies = [
+ "aho-corasick",
+ "llm_models_spider",
+ "memchr",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "spider_cli"
-version = "2.54.4"
+version = "2.54.5"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -9990,7 +9990,7 @@ dependencies = [
  "reqwest 0.13.5",
  "serde_json",
  "sha2 0.10.9",
- "spider 2.54.4",
+ "spider 2.54.5",
  "spider_transformations",
  "tikv-jemallocator",
  "tokio",
@@ -10011,7 +10011,7 @@ dependencies = [
  "reqwest 0.13.5",
  "serde_json",
  "sha2 0.10.9",
- "spider 2.54.4",
+ "spider 2.54.5",
  "spider_transformations",
  "spider_utils 2.54.3",
  "tokio",
@@ -10054,7 +10054,7 @@ dependencies = [
 
 [[package]]
 name = "spider_mcp"
-version = "2.54.4"
+version = "2.54.5"
 dependencies = [
  "clap",
  "dashmap",
@@ -10063,7 +10063,7 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
- "spider 2.54.4",
+ "spider 2.54.5",
  "spider_transformations",
  "tokio",
  "uuid",
@@ -10150,7 +10150,7 @@ dependencies = [
  "phf_codegen 0.13.1",
  "regex",
  "serde",
- "spider 2.54.4 (registry+https://github.com/rust-lang/crates.io-index)",
+ "spider 2.54.4",
  "spider_scraper",
  "tendril 0.5.1",
  "thiserror 2.0.21",
@@ -10174,7 +10174,7 @@ dependencies = [
 
 [[package]]
 name = "spider_utils"
-version = "2.54.4"
+version = "2.54.5"
 dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
@@ -10189,14 +10189,14 @@ dependencies = [
 
 [[package]]
 name = "spider_worker"
-version = "2.54.4"
+version = "2.54.5"
 dependencies = [
  "env_logger",
  "hyper",
  "hyper-util",
  "lazy_static",
  "rustls-pemfile",
- "spider 2.54.4",
+ "spider 2.54.5",
  "tempfile",
  "tokio",
  "tokio-rustls",
