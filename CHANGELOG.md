@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v2.54.6
+
+1. fix(redirect): a redirect from a parallel backend or a custom `HttpFetchEngine` is admitted like a link. The CDP and WebDriver backends dropped the final URL, so a redirect target was sent up to three times. Each page is now sent once. An engine can call `fetch_engine::stop_at_redirect` and `carried_redirect_hops` to return the 3xx unfollowed, so spider admits the hop before the target is fetched (#478).
+
 ## v2.54.5
 
 1. fix(crawl): a redirect the redirect policy refuses is not retried. A 301 to a blocked address or past `with_redirect_limit` returned 599, which counts as retryable, so the origin URL was fetched again on every retry and never sent. It now returns 310, the status a redirect loop already uses, and the origin is fetched once. A 503 is still retried (#475).
