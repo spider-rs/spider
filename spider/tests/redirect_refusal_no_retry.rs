@@ -139,7 +139,11 @@ async fn refused_redirect_links_are_fetched_once() {
 
     assert_eq!(server.hits("/"), 1, "start page fetched once");
     assert_eq!(server.hits("/ssrf"), 1, "SSRF-refused redirect retried");
-    assert_eq!(server.hits("/loop0"), 1, "over-limit redirect chain retried");
+    assert_eq!(
+        server.hits("/loop0"),
+        1,
+        "over-limit redirect chain retried"
+    );
     // The chain stops at the limit: /loop0, /loop1, /loop2 are followed and
     // the hop to /loop3 is refused.
     assert_eq!(server.hits("/loop3"), 0, "hop past the limit was fetched");
