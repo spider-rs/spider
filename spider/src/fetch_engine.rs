@@ -233,6 +233,47 @@ pub trait HttpFetchEngine: Send + Sync + 'static {
     }
 }
 
+/// Whether an engine that follows redirects itself should stop at the hop
+/// to `target` instead of following it. Call it from the engine's redirect
+/// policy for each hop, after the engine's own screens and limit.
+///
+/// Inside a crawl task spider's own client stops at a same-host redirect
+/// and hands the target back to the crawl loop, which admits it with the
+/// visited check before any task fetches it. A target this crawl already
+/// fetched, or that another task is fetching, is then not downloaded
+/// again. When this returns `true` the engine does the same: it stops at
+/// the hop and returns the 3xx response as is (its status, its headers
+/// with `Location`, its body if any, and `final_url: None`). Spider takes
+/// the hop from there and fetches the target in a later task, through the
+/// engine again, only if the crawl has not fetched it yet. The page then
+/// reports the link the crawl started from as its URL and the target as
+/// its final URL, as a followed redirect did.
+///
+/// `previous` is the chain this fetch followed so far, without `target`;
+/// its last entry is the URL that answered with the redirect. A redirect
+/// to another host, or back into the chain (a 302 to the same URL that
+/// sets a cookie), returns `false`, so the engine follows it as before.
+///
+/// Returns `false` outside a crawl task (the start page, robots.txt,
+/// sitemaps): follow as before.
+///
+/// An engine that never calls this keeps working. The page it returns for
+/// a redirected fetch is admitted under its `final_url` before it is
+/// delivered, and dropped when that URL was already crawled, but the
+/// target is downloaded first.
+pub fn stop_at_redirect(target: &url::Url, previous: &[url::Url]) -> bool {
+    crate::website::capture_redirect_hop(target, previous)
+}
+
+/// Redirect hops a crawl task already took before the current fetch, when
+/// that fetch is for a hop target spider took over from an engine (or its
+/// own client) that stopped at the hop. Add it to the length of the
+/// engine's own chain when checking the redirect limit, so a chain split
+/// across tasks keeps the same limit. 0 outside a crawl task.
+pub fn carried_redirect_hops() -> usize {
+    crate::website::carried_redirect_hops()
+}
+
 /// Type alias used internally by `Website` to store an installed engine.
 /// `Arc<dyn ...>` keeps the slot tiny when unset (`None`).
 pub type SharedHttpFetchEngine = Arc<dyn HttpFetchEngine>;

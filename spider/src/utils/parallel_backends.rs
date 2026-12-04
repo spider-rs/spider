@@ -783,6 +783,28 @@ impl Clone for ProxyRotator {
 // Backend Fetch Functions
 // ---------------------------------------------------------------------------
 
+/// The URL a backend navigation ended on, when it is not the URL requested:
+/// the browser followed a redirect. The page then carries it as its final
+/// URL, so the crawl loop admits that URL before the page is delivered, as
+/// it does for a redirect the HTTP client followed. Compared as parsed URLs
+/// without the fragment, so another spelling of the same URL (a trailing
+/// slash on the root, a case change in the host) is not a redirect.
+#[cfg(any(feature = "chrome", feature = "webdriver"))]
+fn redirected_to(url: &str, landed: Option<String>) -> Option<String> {
+    let landed = landed.filter(|l| l.starts_with("http"))?;
+    let key = |u: &str| {
+        url::Url::parse(u).ok().map(|mut u| {
+            u.set_fragment(None);
+            u
+        })
+    };
+    match (key(url), key(&landed)) {
+        (Some(a), Some(b)) if a == b => None,
+        (None, _) if url == landed => None,
+        _ => Some(landed),
+    }
+}
+
 /// Fetch a page via a remote CDP endpoint (any CDP-speaking browser).
 ///
 /// Fresh CDP connection per fetch with the **same handler config** as the
@@ -933,6 +955,13 @@ pub async fn fetch_cdp(
         }
     }
 
+    // Where the navigation landed: a redirect the browser followed makes
+    // it the page's final URL, which the crawl admits before delivery.
+    let final_url = match tokio::time::timeout(Duration::from_secs(2), page.url()).await {
+        Ok(Ok(landed)) => redirected_to(url, landed),
+        _ => None,
+    };
+
     // Get the outer HTML.
     let html_result = tokio::time::timeout(Duration::from_secs(10), page.outer_html_bytes()).await;
 
@@ -977,6 +1006,7 @@ pub async fn fetch_cdp(
     let res = crate::utils::PageResponse {
         content: Some(html_bytes),
         status_code: status,
+        final_url,
         ..Default::default()
     };
     let mut page = crate::page::build(url, res);
@@ -1064,6 +1094,12 @@ pub async fn fetch_webdriver(
         }
     }
 
+    // Where the navigation landed, as for the CDP backend.
+    let final_url = match tokio::time::timeout(Duration::from_secs(2), driver.current_url()).await {
+        Ok(Ok(landed)) => redirected_to(url, Some(landed.to_string())),
+        _ => None,
+    };
+
     // Get page source with timeout.
     let source = match tokio::time::timeout(Duration::from_secs(10), driver.source()).await {
         Ok(Ok(s)) => s,
@@ -1095,6 +1131,7 @@ pub async fn fetch_webdriver(
     let res = crate::utils::PageResponse {
         content: Some(html_bytes),
         status_code: status,
+        final_url,
         ..Default::default()
     };
     let mut page = crate::page::build(url, res);

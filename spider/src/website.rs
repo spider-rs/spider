@@ -9468,6 +9468,17 @@ impl Website {
                                                 pb_trk.record_success(0);
                                                 pb_trk.record_win(0);
                                                 crate::utils::parallel_backends::tag_page_source(&mut page, "primary");
+                                            } else if stopped_at_redirect(&page) {
+                                                // The primary stopped at a redirect, which the
+                                                // loop admits before any task fetches its target.
+                                                // A backend page here followed that redirect
+                                                // itself and would replace the hop, so the target
+                                                // would skip the visited check. Keep the hop.
+                                                pb_set.abort_all();
+                                                pb_trk.record_race(0);
+                                                pb_trk.record_success(0);
+                                                pb_trk.record_win(0);
+                                                crate::utils::parallel_backends::tag_page_source(&mut page, "primary");
                                             } else {
                                                 // Legacy path (hedge feature or runtime-disabled
                                                 // race): score primary, grace-period collect.
@@ -15912,7 +15923,7 @@ fn keep_stopped_redirects_out_of_cache(options: &mut HttpCacheOptions) {
 /// `page` is the redirect response the current crawl task's fetch stopped
 /// at. It is a finished fetch: the crawl loop fetches the target, so the
 /// redirect is never retried or rendered.
-fn stopped_at_redirect(page: &Page) -> bool {
+pub(crate) fn stopped_at_redirect(page: &Page) -> bool {
     page.status_code.is_redirection() && redirect_hop_stopped()
 }
 
@@ -15924,7 +15935,7 @@ fn redirect_hop_stopped() -> bool {
 }
 
 /// Redirects followed before the current fetch, or 0 outside a crawl task.
-fn carried_redirect_hops() -> usize {
+pub(crate) fn carried_redirect_hops() -> usize {
     REDIRECT_HOP
         .try_with(|capture| capture.borrow().carried)
         .unwrap_or(0)
@@ -15933,7 +15944,7 @@ fn carried_redirect_hops() -> usize {
 /// Record a same-host redirect for the crawl loop and return `true`, so the
 /// policy stops there. Returns `false` outside a crawl task that asked for
 /// it, and for a redirect to another host, which is followed as before.
-fn capture_redirect_hop(target: &Url, previous: &[Url]) -> bool {
+pub(crate) fn capture_redirect_hop(target: &Url, previous: &[Url]) -> bool {
     let same_host = previous.last().is_some_and(|from| {
         from.host_str() == target.host_str()
             && from.port_or_known_default() == target.port_or_known_default()
