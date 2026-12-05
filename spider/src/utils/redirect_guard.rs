@@ -210,6 +210,21 @@ impl RedirectGuard {
         }
     }
 
+    /// Check every name this client resolves, not only the hosts redirects
+    /// name: nothing but a proxy host is trusted, and an internal start
+    /// host does not turn the guard off. For a caller that fetches URLs it
+    /// was handed and must never reach an internal address.
+    pub fn refuse_all(mut self) -> Self {
+        self.seed = None;
+        self.seed_port = None;
+        self.scope = None;
+        self.external = None;
+        self.off = AtomicBool::new(false);
+        self.seed_seen = AtomicBool::new(true);
+        self.watch_all = AtomicBool::new(true);
+        self
+    }
+
     /// Whether the guard checks nothing for this client.
     #[inline]
     pub fn is_off(&self) -> bool {
@@ -303,14 +318,17 @@ impl RedirectGuard {
 
     /// Whether the addresses of `name` must be filtered.
     fn filters(&self, name: &str) -> bool {
-        // The usual lookup ends here: two loads, no table touched.
-        if !self.watching || self.watched_len.load(Ordering::Relaxed) == 0 || self.is_off() {
+        if !self.watching || self.is_off() {
+            return false;
+        }
+        if self.watch_all.load(Ordering::Relaxed) {
+            return !self.trusted(bare(name));
+        }
+        // The usual lookup ends here: three loads, no table touched.
+        if self.watched_len.load(Ordering::Relaxed) == 0 {
             return false;
         }
         let name = bare(name);
-        if self.watch_all.load(Ordering::Relaxed) {
-            return !self.trusted(name);
-        }
         self.watched
             .get()
             .is_some_and(|watched| watched.contains_key(name))
@@ -698,6 +716,45 @@ mod tests {
         assert_eq!(guard.watched_len.load(Ordering::Relaxed), 0);
         guard.watch_hop(&url("https://evil.test:8443/"), &[url(seed)]);
         assert_eq!(guard.watched_len.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn refuse_all_checks_names_no_redirect_named() {
+        let strict = |proxies: &[&'static str], proxied: bool| {
+            Arc::new(
+                RedirectGuard::with_options(
+                    Some(&url("http://intranet.corp.test/")),
+                    proxies.iter().copied(),
+                    None,
+                    true,
+                    None,
+                    proxied,
+                )
+                .refuse_all(),
+            )
+        };
+
+        let guard = strict(&[], false);
+        // No hop was recorded, and the start host is not exempt.
+        assert!(lookup(&guard, "10.0.0.5", "anything.test").await.is_err());
+        assert!(lookup(&guard, "10.0.0.5", "intranet.corp.test")
+            .await
+            .is_err());
+        assert!(!guard.is_off());
+        // A public address resolves as before.
+        assert_eq!(
+            lookup(&guard, "93.184.216.34", "example.com").await,
+            Ok(vec!["93.184.216.34".parse().unwrap()])
+        );
+
+        // A proxy host resolves wherever the operator put it, and a
+        // proxied client resolves nothing else.
+        let guard = strict(&["http://proxy.corp.test:8080"], false);
+        assert!(lookup(&guard, "10.0.0.5", "proxy.corp.test").await.is_ok());
+        let guard = strict(&["http://proxy.corp.test:8080"], true);
+        assert!(lookup(&guard, "10.0.0.5", "other-proxy.corp.test")
+            .await
+            .is_ok());
     }
 
     #[tokio::test]
