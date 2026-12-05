@@ -11,6 +11,10 @@ lazy_static! {
         #[allow(unused_mut)]
         let mut proxy_website = Website::new("proxy");
 
+        // With the opt-in guard the client refuses any name that resolves
+        // only to internal addresses, at connect time.
+        proxy_website.with_refuse_internal_hosts(block_private_hosts());
+
         utils::connect::init_background_runtime();
 
         proxy_website.configure_http_client()
@@ -107,19 +111,28 @@ async fn complete_handshake<T>(
     Ok((stream, permit))
 }
 
-/// Best-effort SSRF guard. When `SPIDER_WORKER_BLOCK_PRIVATE_HOSTS` is enabled,
-/// reject fetch targets that resolve to loopback / private / link-local literals
-/// so a crafted `Host` header can't make the worker fetch internal endpoints.
-/// Default off, so trusted internal-network deployments are unchanged. Note: this
-/// checks literal IPs and `localhost` only — it does not resolve hostnames (no
-/// DNS-rebinding protection); pair it with network-level egress controls.
-fn target_host_blocked(host: &str) -> bool {
-    let enabled = std::env::var("SPIDER_WORKER_BLOCK_PRIVATE_HOSTS")
+/// Whether `SPIDER_WORKER_BLOCK_PRIVATE_HOSTS` is on. Default off, so
+/// trusted internal-network deployments are unchanged.
+fn block_private_hosts() -> bool {
+    std::env::var("SPIDER_WORKER_BLOCK_PRIVATE_HOSTS")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
-    if !enabled {
-        return false;
-    }
+        .unwrap_or(false)
+}
+
+/// SSRF guard for `SPIDER_WORKER_BLOCK_PRIVATE_HOSTS`. This rejects a target
+/// that is a loopback, private or link-local address literal, or `localhost`,
+/// so a crafted `Host` header cannot make the worker fetch internal
+/// endpoints. A DNS name is checked where it is resolved: with the guard on,
+/// the worker's client refuses a name whose addresses are all internal, and
+/// the connection uses only the addresses that passed. Egress rules on the
+/// network are still worth having.
+fn target_host_blocked(host: &str) -> bool {
+    block_private_hosts() && host_is_internal_literal(host)
+}
+
+/// Whether `host` (a `Host` header value or a URL) is an internal address
+/// literal or `localhost`.
+fn host_is_internal_literal(host: &str) -> bool {
     let h = host.trim();
     let h = h
         .strip_prefix("http://")
@@ -132,20 +145,13 @@ fn target_host_blocked(host: &str) -> bool {
     } else {
         h.rsplit_once(':').map(|(a, _)| a).unwrap_or(h)
     };
+    let hostname = hostname.strip_suffix('.').unwrap_or(hostname);
     if hostname.eq_ignore_ascii_case("localhost") {
         return true;
     }
-    match hostname.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(v4)) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-        }
-        Ok(std::net::IpAddr::V6(v6)) => v6.is_loopback() || v6.is_unspecified(),
-        Err(_) => false,
-    }
+    hostname
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(spider::utils::redirect_guard::is_internal_ip)
 }
 
 /// Serve warp routes on a TCP listener using hyper-util.
@@ -519,6 +525,38 @@ async fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn internal_literals_are_recognized() {
+        for host in [
+            "localhost",
+            "LOCALHOST:8080",
+            "localhost.",
+            "127.0.0.1",
+            "127.0.0.1:443",
+            "http://10.0.0.5/path",
+            "169.254.169.254:80",
+            "192.168.1.1",
+            "0.0.0.0",
+            "[::1]:80",
+            "[fd00:ec2::254]:80",
+            "[fe80::1]",
+            "[::ffff:10.0.0.1]:8080",
+        ] {
+            assert!(host_is_internal_literal(host), "{host}");
+        }
+        // A public literal passes, and a name is left to the resolver.
+        for host in [
+            "93.184.216.34",
+            "93.184.216.34:443",
+            "[2606:4700::1111]:443",
+            "example.com",
+            "example.com:443",
+            "https://example.com/a",
+        ] {
+            assert!(!host_is_internal_literal(host), "{host}");
+        }
+    }
 
     #[test]
     fn runtime_safety_connection_capacity_bounds_and_defaults() {

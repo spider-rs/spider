@@ -3285,14 +3285,26 @@ impl Website {
                 crate::page::get_page_selectors(seed.as_str(), config.subdomains, config.tld)
             });
 
-        Arc::new(crate::utils::redirect_guard::RedirectGuard::with_options(
+        let guard = crate::utils::redirect_guard::RedirectGuard::with_options(
             self.domain_parsed.as_deref(),
             proxies,
             scope,
             config.allow_internal_redirects,
             Some(config.external_domains_caseless.clone()),
             proxied,
-        ))
+        );
+        Arc::new(if config.refuse_internal_hosts {
+            guard.refuse_all()
+        } else {
+            guard
+        })
+    }
+
+    /// Whether this client keeps its resolver unwrapped: the operator let
+    /// redirects reach internal hosts and did not ask to refuse them all.
+    #[cfg(not(feature = "decentralized"))]
+    fn resolver_unguarded(&self) -> bool {
+        self.configuration.allow_internal_redirects && !self.configuration.refuse_internal_hosts
     }
 
     /// Whether `host` is `parent` or a subdomain of it. The dot before the
@@ -3416,7 +3428,7 @@ impl Website {
         guard: Arc<crate::utils::redirect_guard::RedirectGuard>,
     ) -> ClientBuilder {
         let inner = crate::utils::dns_cache::shared_dns_cache();
-        if self.configuration.allow_internal_redirects {
+        if self.resolver_unguarded() {
             client.dns_resolver(inner)
         } else {
             let inner: Arc<dyn crate::client::dns::Resolve> = inner;
@@ -3439,7 +3451,7 @@ impl Website {
         client: ClientBuilder,
         guard: Arc<crate::utils::redirect_guard::RedirectGuard>,
     ) -> ClientBuilder {
-        if self.configuration.allow_internal_redirects {
+        if self.resolver_unguarded() {
             client
         } else {
             client.dns_resolver(Arc::new(
@@ -15066,6 +15078,13 @@ impl Website {
         self
     }
 
+    /// Refuse every DNS name that resolves only to internal addresses.
+    /// See [`Configuration::refuse_internal_hosts`].
+    pub fn with_refuse_internal_hosts(&mut self, refuse: bool) -> &mut Self {
+        self.configuration.with_refuse_internal_hosts(refuse);
+        self
+    }
+
     /// Cap the number of main-frame cross-document navigations per Chrome
     /// `goto`. `None` disables the guard (default).
     ///
@@ -16988,6 +17007,45 @@ async fn allow_internal_redirects_follows_the_hop_as_before() {
         fetch_through_a_redirect_to_an_internal_name(RedirectPolicy::Loose, true).await;
     assert_eq!(result, Ok(reqwest::StatusCode::OK));
     assert_eq!(hits, 1);
+}
+
+/// With `refuse_internal_hosts` a name fetched directly is checked too,
+/// and the opt-out for redirects does not switch that off.
+#[tokio::test]
+#[cfg(all(not(feature = "decentralized"), not(feature = "wreq")))]
+async fn refuse_internal_hosts_checks_a_directly_fetched_name() {
+    for allow_redirects in [false, true] {
+        let mut website: Website = Website::new("proxy");
+        website.with_refuse_internal_hosts(true);
+        website.with_allow_internal_redirects(allow_redirects);
+        assert!(!website.resolver_unguarded());
+        let guard = website.redirect_guard();
+        let client = reqwest::Client::builder()
+            .dns_resolver(Arc::new(
+                crate::utils::redirect_guard::GuardedResolver::new(
+                    guard,
+                    Some(Arc::new(LoopbackDns)),
+                ),
+            ))
+            .no_proxy()
+            .build()
+            .unwrap();
+        let err = client
+            .get("http://metadata.attacker.test:9/latest/meta-data/")
+            .send()
+            .await
+            .map(|res| res.status())
+            .map_err(|err| format!("{err:?}"))
+            .expect_err("the name resolves to loopback and is refused");
+        assert!(
+            err.contains(crate::utils::redirect_guard::BLOCKED_MESSAGE),
+            "{err}"
+        );
+    }
+
+    // Off by default: the same name resolves as before.
+    let website: Website = Website::new("proxy");
+    assert!(!website.configuration.refuse_internal_hosts);
 }
 
 #[test]

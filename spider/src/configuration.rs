@@ -362,6 +362,12 @@ pub struct Configuration {
     /// start host is itself internal is never affected. A redirect to a
     /// literal internal address is refused either way.
     pub allow_internal_redirects: bool,
+    /// Refuse every DNS name that resolves only to loopback, private or
+    /// link-local addresses, not just the hosts redirects name. Off by
+    /// default. Proxy hosts are exempt, and with a proxy the proxy resolves
+    /// the target, so this checks nothing there. A URL that is itself an
+    /// address literal is not looked up: screen those before the fetch.
+    pub refuse_internal_hosts: bool,
     /// The max timeout for the crawl.
     pub crawl_timeout: Option<Duration>,
     /// Preserve the HTTP host header from being included.
@@ -1723,6 +1729,13 @@ impl Configuration {
     /// See [`Configuration::allow_internal_redirects`].
     pub fn with_allow_internal_redirects(&mut self, allow: bool) -> &mut Self {
         self.allow_internal_redirects = allow;
+        self
+    }
+
+    /// Refuse every DNS name that resolves only to internal addresses.
+    /// See [`Configuration::refuse_internal_hosts`].
+    pub fn with_refuse_internal_hosts(&mut self, refuse: bool) -> &mut Self {
+        self.refuse_internal_hosts = refuse;
         self
     }
 
