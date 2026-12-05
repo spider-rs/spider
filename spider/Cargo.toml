@@ -15,6 +15,9 @@ edition = "2021"
 [dependencies]
 crossbeam-queue = { version = "0.3", optional = true }
 url = "2"
+# Public suffix list, compiled in. Link admission uses it to tell a
+# registrable domain from a hosting suffix such as github.io.
+psl = "2"
 tokio-stream = "0.1"
 hashbrown = { version = "0.17", default-features = true }
 log = "0.4"

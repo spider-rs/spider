@@ -356,6 +356,12 @@ pub struct Configuration {
     pub subdomains: bool,
     /// Allow all tlds for domain.
     pub tld: bool,
+    /// Let a redirect reach a host that resolves to a loopback, private or
+    /// link-local address. Off by default: a redirect that leaves the crawl
+    /// for a name resolving inside is refused at connect time. A crawl whose
+    /// start host is itself internal is never affected. A redirect to a
+    /// literal internal address is refused either way.
+    pub allow_internal_redirects: bool,
     /// The max timeout for the crawl.
     pub crawl_timeout: Option<Duration>,
     /// Preserve the HTTP host header from being included.
@@ -1710,6 +1716,13 @@ impl Configuration {
     /// Set the redirect policy to use.
     pub fn with_redirect_policy(&mut self, policy: RedirectPolicy) -> &mut Self {
         self.redirect_policy = policy;
+        self
+    }
+
+    /// Let a redirect reach a host that resolves to an internal address.
+    /// See [`Configuration::allow_internal_redirects`].
+    pub fn with_allow_internal_redirects(&mut self, allow: bool) -> &mut Self {
+        self.allow_internal_redirects = allow;
         self
     }
 

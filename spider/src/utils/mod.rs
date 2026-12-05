@@ -63,6 +63,8 @@ pub mod parallel_backends;
 #[cfg(feature = "rate_limit")]
 /// Per-domain token bucket rate limiter.
 pub mod rate_limiter;
+/// Connect-time address check for the hosts a redirect names.
+pub mod redirect_guard;
 #[cfg(feature = "robots_cache")]
 /// Cross-crawl robots.txt cache with TTL-based expiry.
 pub mod robots_cache;
