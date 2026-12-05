@@ -3279,7 +3279,7 @@ impl Website {
             .filter(|_| !proxied)
             .map(|proxy| proxy.addr.as_str());
         let scope = (config.subdomains || config.tld)
-            .then(|| self.domain_parsed.as_deref())
+            .then_some(self.domain_parsed.as_deref())
             .flatten()
             .map(|seed| {
                 crate::page::get_page_selectors(seed.as_str(), config.subdomains, config.tld)

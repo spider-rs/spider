@@ -3122,11 +3122,25 @@ pub fn scope_narrowed_total() -> u64 {
 /// A host without a `:port` suffix or one trailing dot.
 #[inline]
 fn host_only(host: &str) -> &str {
-    let host = match host.rsplit_once(':') {
-        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => name,
+    // Most hosts carry no port: one SIMD scan settles it.
+    let host = match memchr::memrchr(b':', host.as_bytes()) {
+        Some(colon)
+            if colon + 1 < host.len()
+                && host.as_bytes()[colon + 1..].iter().all(u8::is_ascii_digit) =>
+        {
+            &host[..colon]
+        }
         _ => host,
     };
     host.strip_suffix('.').unwrap_or(host)
+}
+
+/// Whether `host` is an IPv4 literal. An address ends in a digit, so a name
+/// that does not is settled by one byte.
+#[inline]
+fn is_ipv4_literal(host: &str) -> bool {
+    host.as_bytes().last().is_some_and(u8::is_ascii_digit)
+        && host.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
 /// The label that names a host's owner: the one in front of its public
@@ -3161,9 +3175,7 @@ fn same_registrable_name(host: &str, parent_host: &str) -> bool {
     if host.eq_ignore_ascii_case(parent_host) {
         return true;
     }
-    if host.parse::<std::net::Ipv4Addr>().is_ok()
-        || parent_host.parse::<std::net::Ipv4Addr>().is_ok()
-    {
+    if is_ipv4_literal(host) || is_ipv4_literal(parent_host) {
         return false;
     }
     match (registrable_name(host), registrable_name(parent_host)) {
