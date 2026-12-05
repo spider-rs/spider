@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v2.54.7
+
+1. fix(security): a redirect host is checked against the addresses it resolves to, and subdomain and tld scope compares hosts by public suffix. `with_allow_internal_redirects(true)` restores the old redirect behavior. Reported by Ugur Celik (ucsurf) (#481).
+
 ## v2.54.6
 
 1. fix(redirect): a redirect from a parallel backend or a custom `HttpFetchEngine` is admitted like a link. The CDP and WebDriver backends dropped the final URL, so a redirect target was sent up to three times. Each page is now sent once. An engine can call `fetch_engine::stop_at_redirect` and `carried_redirect_hops` to return the 3xx unfollowed, so spider admits the hop before the target is fetched (#478).
