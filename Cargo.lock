@@ -9767,6 +9767,7 @@ dependencies = [
  "percent-encoding",
  "phf 0.13.1",
  "pin-project-lite",
+ "psl",
  "quick-xml",
  "rand 0.9.5",
  "regex",

@@ -3092,10 +3092,100 @@ pub(crate) fn parent_host_match(
 
             // Extract host's root domain once, compare against both targets.
             let host_root = extract_root_domain(host);
-            extract_root_domain(parent_host) == host_root
-                || extract_root_domain(sub_matcher) == host_root
+            if extract_root_domain(parent_host) != host_root
+                && extract_root_domain(sub_matcher) != host_root
+            {
+                return false;
+            }
+            if same_registrable_name(host, parent_host) {
+                true
+            } else {
+                SCOPE_NARROWED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                log::debug!("link scope: {host} is not under the same owner as {parent_host}");
+                false
+            }
         }
         _ => false,
+    }
+}
+
+/// Links the last-two-labels comparison admitted and the public suffix
+/// check refused, process-wide.
+static SCOPE_NARROWED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How many links this process kept out of a subdomain or TLD crawl because
+/// their host belongs to another owner under the public suffix list.
+pub fn scope_narrowed_total() -> u64 {
+    SCOPE_NARROWED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A host without a `:port` suffix or one trailing dot.
+#[inline]
+fn host_only(host: &str) -> &str {
+    // Most hosts carry no port: one SIMD scan settles it.
+    let host = match memchr::memrchr(b':', host.as_bytes()) {
+        Some(colon)
+            if colon + 1 < host.len()
+                && host.as_bytes()[colon + 1..].iter().all(u8::is_ascii_digit) =>
+        {
+            &host[..colon]
+        }
+        _ => host,
+    };
+    host.strip_suffix('.').unwrap_or(host)
+}
+
+/// Whether `host` is an IPv4 literal. An address ends in a digit, so a name
+/// that does not is settled by one byte.
+#[inline]
+fn is_ipv4_literal(host: &str) -> bool {
+    host.as_bytes().last().is_some_and(u8::is_ascii_digit)
+        && host.parse::<std::net::Ipv4Addr>().is_ok()
+}
+
+/// The label that names a host's owner: the one in front of its public
+/// suffix. `example` for `www.example.co.uk`, `user` for `user.github.io`.
+/// `None` when the suffix is not on the public suffix list (`localhost`,
+/// `corp.internal`) or the host is itself a suffix.
+#[inline]
+fn registrable_name(host: &str) -> Option<&[u8]> {
+    let domain = psl::domain(host.as_bytes())?;
+    let suffix = domain.suffix();
+    if !suffix.is_known() {
+        return None;
+    }
+    let domain = domain.as_bytes();
+    domain.get(..domain.len().checked_sub(suffix.as_bytes().len() + 1)?)
+}
+
+/// The second half of [`parent_host_match`], run only after the last-two-labels
+/// comparison passed. That comparison cannot tell a registrable domain from a
+/// public suffix, so on its own it puts `attacker.github.io` in the crawl of
+/// `user.github.io`, every `*.co.uk` host in the crawl of `foo.co.uk`, and
+/// `10.9.1.5` in the crawl of `34.7.1.5`.
+///
+/// Both hosts must carry the same owner label under the public suffix list.
+/// That keeps `blog.example.com` with `www.example.com` and `example.org`
+/// with `example.com`. Two address literals never match here, since the exact
+/// comparison already failed. A host with no known public suffix is left to
+/// the old comparison, so internal names behave as before.
+#[inline]
+fn same_registrable_name(host: &str, parent_host: &str) -> bool {
+    let (host, parent_host) = (host_only(host), host_only(parent_host));
+    if host.eq_ignore_ascii_case(parent_host) {
+        return true;
+    }
+    if is_ipv4_literal(host) || is_ipv4_literal(parent_host) {
+        return false;
+    }
+    match (registrable_name(host), registrable_name(parent_host)) {
+        // `www.<suffix>` is the suffix operator's own front door (www.gov.uk,
+        // www.nhs.uk, www.blogspot.com), the same site as the bare suffix,
+        // which already keeps the old comparison. A crawl that starts there
+        // keeps the zone it had.
+        (Some(_), Some(b)) if b.eq_ignore_ascii_case(b"www") => true,
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => true,
     }
 }
 
@@ -11536,6 +11626,266 @@ fn test_parent_host_match_tld() {
         &base_host,
         &sub_matcher,
     ));
+}
+
+/// Whether a crawl started at `seed` admits a link to `host`.
+#[cfg(test)]
+fn scope_admits(seed: &str, subdomains: bool, tld: bool, host: &str) -> bool {
+    let selectors = get_page_selectors(seed, subdomains, tld);
+    parent_host_match(
+        Some(host),
+        &selectors.0,
+        &selectors.1[0],
+        &selectors.2,
+        &selectors.0,
+    )
+}
+
+/// A hosting suffix is not a site: two tenants of github.io, or two
+/// registrants under co.uk, are different owners.
+#[test]
+fn parent_host_match_rejects_sibling_tenants_on_a_public_suffix() {
+    for (seed, host) in [
+        ("https://user.github.io/", "attacker.github.io"),
+        ("https://user.github.io/", "www.attacker.github.io"),
+        ("https://shop.myshopify.com/", "other.myshopify.com"),
+        ("https://app.herokuapp.com/", "evil.herokuapp.com"),
+        ("https://foo.co.uk/", "bar.co.uk"),
+        ("https://www.foo.co.uk/", "www.bar.co.uk"),
+        ("https://foo.com.au/", "bar.com.au"),
+    ] {
+        assert!(
+            !scope_admits(seed, true, false, host),
+            "subdomains: {seed} {host}"
+        );
+        assert!(!scope_admits(seed, false, true, host), "tld: {seed} {host}");
+        assert!(!scope_admits(seed, true, true, host), "both: {seed} {host}");
+    }
+    // A tenant's own subdomains stay in its crawl.
+    assert!(scope_admits(
+        "https://www.user.github.io/",
+        true,
+        false,
+        "docs.user.github.io"
+    ));
+    assert!(scope_admits(
+        "https://www.foo.co.uk/",
+        true,
+        false,
+        "blog.foo.co.uk"
+    ));
+}
+
+/// Every pair the last-two-labels comparison admitted for one owner is
+/// still admitted, and every pair it refused is still refused.
+#[test]
+fn parent_host_match_keeps_same_owner_scope() {
+    for (seed, subdomains, tld, host, want) in [
+        (
+            "https://www.example.com/",
+            true,
+            false,
+            "blog.example.com",
+            true,
+        ),
+        (
+            "https://www.example.com/",
+            true,
+            false,
+            "a.b.example.com",
+            true,
+        ),
+        (
+            "https://www.example.com/",
+            false,
+            true,
+            "blog.example.com",
+            true,
+        ),
+        ("https://example.com/", false, true, "example.org", true),
+        ("https://example.com/", true, false, "example.org", true),
+        ("https://example.com/", true, true, "example.net", true),
+        (
+            "https://www.example.com/",
+            true,
+            false,
+            "www.example.com",
+            true,
+        ),
+        // Refused before, refused now.
+        (
+            "https://example.com/",
+            true,
+            false,
+            "blog.example.com",
+            false,
+        ),
+        ("https://www.example.com/", true, false, "other.com", false),
+        (
+            "https://www.example.com/",
+            true,
+            false,
+            "www.other.com",
+            false,
+        ),
+        (
+            "https://www.example.com/",
+            false,
+            false,
+            "blog.example.com",
+            false,
+        ),
+        ("https://example.com/", false, true, "myexample.com", false),
+    ] {
+        assert_eq!(
+            scope_admits(seed, subdomains, tld, host),
+            want,
+            "{seed} subdomains={subdomains} tld={tld} {host}"
+        );
+    }
+}
+
+/// A suffix the public list does not know (an intranet zone, a bare name)
+/// is left to the old comparison.
+#[test]
+fn parent_host_match_leaves_private_zones_alone() {
+    assert!(scope_admits(
+        "http://wiki.corp.internal/",
+        true,
+        false,
+        "sso.corp.internal"
+    ));
+    assert!(scope_admits(
+        "http://a.svc.cluster.local/",
+        true,
+        false,
+        "b.svc.cluster.local"
+    ));
+    assert!(scope_admits("http://localhost/", true, false, "localhost"));
+    assert!(scope_admits(
+        "http://app.localhost/",
+        true,
+        false,
+        "app.localhost"
+    ));
+}
+
+/// Two addresses that share their last two octets are not one site.
+#[test]
+fn parent_host_match_rejects_a_different_address() {
+    assert!(!scope_admits("http://34.7.1.5/", true, false, "10.9.1.5"));
+    assert!(!scope_admits(
+        "http://34.7.1.5/",
+        false,
+        true,
+        "169.254.1.5"
+    ));
+    assert!(scope_admits("http://34.7.1.5/", true, false, "34.7.1.5"));
+}
+
+/// Real sites that spread one owner over several hosts. Each pair was in
+/// scope before the public suffix check and must stay in scope.
+#[test]
+fn parent_host_match_keeps_real_multi_host_sites() {
+    for (seed, host) in [
+        ("https://en.wikipedia.org/", "de.wikipedia.org"),
+        ("https://www.bbc.co.uk/", "news.bbc.co.uk"),
+        ("https://www.amazon.co.jp/", "aws.amazon.co.jp"),
+        ("https://docs.aws.amazon.com/", "console.aws.amazon.com"),
+        ("https://www.abc.net.au/", "iview.abc.net.au"),
+        ("https://www.ox.ac.uk/", "podcasts.ox.ac.uk"),
+        ("https://www.nytimes.com/", "cooking.nytimes.com"),
+        ("https://developer.mozilla.org/", "support.mozilla.org"),
+        ("https://www.u-tokyo.ac.jp/", "park.itc.u-tokyo.ac.jp"),
+        ("https://www.canada.ca/", "travel.gc.ca"),
+        ("https://www.europa.eu/", "ec.europa.eu"),
+        ("https://www.xn--bcher-kva.de/", "shop.xn--bcher-kva.de"),
+        ("https://my-team.atlassian.net/", "my-team.atlassian.net"),
+    ] {
+        let before = is_subdomain(seed_host(seed), host) || seed_host(seed) == host;
+        assert_eq!(
+            scope_admits(seed, true, false, host),
+            before,
+            "subdomains: {seed} {host}"
+        );
+    }
+    for (seed, host) in [
+        ("https://example.com/", "example.de"),
+        ("https://www.example.com/", "shop.example.com"),
+    ] {
+        assert!(scope_admits(seed, false, true, host), "tld: {seed} {host}");
+    }
+}
+
+/// The start host of a test seed URL.
+#[cfg(test)]
+fn seed_host(seed: &str) -> &str {
+    seed.trim_start_matches("https://").trim_end_matches('/')
+}
+
+/// The known change: a zone that the public suffix list splits between
+/// owners no longer crawls as one site from inside it. Each `*.gov.uk` name
+/// is a separate registrant, as each `*.co.uk` name is. A crawl that starts
+/// at the zone's own `www` keeps the whole zone; one that starts at a
+/// department does not reach its siblings. An operator who wants several of
+/// them in one crawl names them in `external_domains`.
+#[test]
+fn parent_host_match_splits_a_delegated_zone() {
+    for (seed, host, want) in [
+        // The zone's own front door keeps the zone.
+        (
+            "https://www.gov.uk/",
+            "assets.publishing.service.gov.uk",
+            true,
+        ),
+        ("https://www.gov.uk/", "www.hmrc.gov.uk", true),
+        ("https://www.nhs.uk/", "digital.nhs.uk", true),
+        (
+            "https://www.service.gov.uk/",
+            "assets.publishing.service.gov.uk",
+            true,
+        ),
+        // Another zone was never in scope.
+        ("https://www.gov.uk/", "www.nhs.uk", false),
+        // A department does not reach its siblings.
+        ("https://hmrc.gov.uk/", "dvla.gov.uk", false),
+        ("https://www.hmrc.gov.uk/", "www.dvla.gov.uk", false),
+        // A tenant is not the front door.
+        ("https://user.github.io/", "www.github.io", false),
+    ] {
+        assert_eq!(scope_admits(seed, true, false, host), want, "{seed} {host}");
+    }
+    // The same host is always in its own crawl.
+    assert!(scope_admits(
+        "https://www.gov.uk/",
+        true,
+        false,
+        "www.gov.uk"
+    ));
+}
+
+#[test]
+fn same_registrable_name_ignores_a_port_and_a_trailing_dot() {
+    assert!(same_registrable_name(
+        "blog.example.com:8443",
+        "www.example.com"
+    ));
+    assert!(same_registrable_name(
+        "blog.example.com.",
+        "www.example.com"
+    ));
+    assert!(!same_registrable_name(
+        "attacker.github.io:8443",
+        "user.github.io"
+    ));
+    assert!(!same_registrable_name(
+        "attacker.github.io.",
+        "user.github.io"
+    ));
+    assert_eq!(registrable_name("www.example.co.uk"), Some(&b"example"[..]));
+    assert_eq!(registrable_name("user.github.io"), Some(&b"user"[..]));
+    assert_eq!(registrable_name("github.io"), None);
+    assert_eq!(registrable_name("corp.internal"), None);
 }
 
 /// Test that validate_link resolves relative URLs against the subdomain host,

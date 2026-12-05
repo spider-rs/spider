@@ -1332,6 +1332,9 @@ pub type OnLinkFindCallback = Arc<
 /// Callback fired when a link is blocked by robots.txt.
 pub type OnLinkBlockedCallback = Arc<dyn Fn(String) + Send + Sync>;
 
+/// The redirect guard a policy records hops into. `None` records nothing.
+type RedirectWatch = Option<Arc<crate::utils::redirect_guard::RedirectGuard>>;
+
 /// Callback closure that determines if a link should be crawled or not.
 pub trait OnShouldCrawlClosure: Fn(&Page) -> bool + Send + Sync + 'static {}
 impl<F: Fn(&Page) -> bool + Send + Sync + 'static> OnShouldCrawlClosure for F {}
@@ -3156,6 +3159,10 @@ impl Website {
     /// space is blocked, which is the SSRF exfiltration vector an
     /// attacker-controlled page uses (cf. GHSA-8v6v-g4rh-jmcm). Operates
     /// on the already-parsed `Url` so it adds no allocation per hop.
+    ///
+    /// This reads the URL only. A DNS name that resolves to an internal
+    /// address passes here and is caught at connect time by
+    /// `utils::redirect_guard`.
     fn is_ssrf_redirect(url: &Url) -> bool {
         use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -3189,6 +3196,9 @@ impl Website {
             Some(h) => h,
             None => return true,
         };
+        // `localhost.` is the same host as `localhost`: one trailing dot
+        // must not walk past the names below.
+        let host = host.strip_suffix('.').unwrap_or(host);
         if host == "localhost"
             || host == "0.0.0.0"
             || host.ends_with(".localhost")
@@ -3219,7 +3229,7 @@ impl Website {
     /// Redirect policy for `Loose` (and the no-parsed-domain fallback):
     /// the same hop cap as `Policy::limited`, but every hop is first
     /// screened by [`Website::is_ssrf_redirect`].
-    fn ssrf_limited_policy(limit: usize) -> Policy {
+    fn ssrf_limited_policy(limit: usize, guard: RedirectWatch) -> Policy {
         use crate::client::redirect::Attempt;
 
         Policy::custom(move |attempt: Attempt| {
@@ -3227,16 +3237,85 @@ impl Website {
                 attempt.error("SSRF blocked: redirect to internal address")
             } else if attempt.previous().len() + carried_redirect_hops() > limit {
                 attempt.error("too many redirects")
-            } else if capture_redirect_hop(attempt.url(), attempt.previous()) {
-                attempt.stop()
             } else {
-                attempt.follow()
+                Self::watch_hop(&guard, attempt.url(), attempt.previous());
+                if capture_redirect_hop(attempt.url(), attempt.previous()) {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
             }
         })
     }
 
+    /// Record a hop that leaves the crawl, so the client checks the
+    /// addresses its host resolves to. With no guard this does nothing.
+    #[inline]
+    fn watch_hop(guard: &RedirectWatch, url: &Url, previous: &[Url]) {
+        if let Some(guard) = guard {
+            guard.watch_hop(url, previous);
+        }
+    }
+
+    /// The guard that checks, at connect time, the hosts this crawl's
+    /// redirects name. See `utils::redirect_guard`.
+    #[cfg(not(feature = "decentralized"))]
+    fn redirect_guard(&self) -> Arc<crate::utils::redirect_guard::RedirectGuard> {
+        let config = &self.configuration;
+        // With a proxy the HTTP client sends through, the proxy resolves
+        // every target, so this client has no redirect host to record. A
+        // browser-only entry is not attached to this client and does not
+        // count.
+        let proxied = config.proxies.as_ref().is_some_and(|proxies| {
+            proxies
+                .iter()
+                .any(|proxy| proxy.ignore != crate::configuration::ProxyIgnore::Http)
+        });
+        let proxies = config
+            .proxies
+            .iter()
+            .flatten()
+            // A proxied client records nothing, so it needs no proxy names.
+            .filter(|_| !proxied)
+            .map(|proxy| proxy.addr.as_str());
+        let scope = (config.subdomains || config.tld)
+            .then_some(self.domain_parsed.as_deref())
+            .flatten()
+            .map(|seed| {
+                crate::page::get_page_selectors(seed.as_str(), config.subdomains, config.tld)
+            });
+
+        Arc::new(crate::utils::redirect_guard::RedirectGuard::with_options(
+            self.domain_parsed.as_deref(),
+            proxies,
+            scope,
+            config.allow_internal_redirects,
+            Some(config.external_domains_caseless.clone()),
+            proxied,
+        ))
+    }
+
+    /// Whether `host` is `parent` or a subdomain of it. The dot before the
+    /// suffix is required: `evilexample.com` ends with `example.com` and is
+    /// not under it.
+    #[inline]
+    fn is_subdomain_of(host: &str, parent: &str) -> bool {
+        match host.len().checked_sub(parent.len()) {
+            Some(0) => host == parent,
+            Some(split) => {
+                !parent.is_empty() && host.ends_with(parent) && host.as_bytes()[split - 1] == b'.'
+            }
+            None => false,
+        }
+    }
+
     /// Setup strict a strict redirect policy for request. All redirects need to match the host.
     pub fn setup_strict_policy(&self) -> Policy {
+        self.strict_policy(None)
+    }
+
+    /// [`Self::setup_strict_policy`], with the client's redirect guard.
+    fn strict_policy(&self, guard: RedirectWatch) -> Policy {
         use crate::client::redirect::Attempt;
         use crate::page::domain_name;
         use std::sync::atomic::AtomicU8;
@@ -3266,13 +3345,13 @@ impl Website {
                         if Self::is_ssrf_redirect(attempt.url()) {
                             return attempt.error("SSRF blocked: redirect to internal address");
                         }
+                        Self::watch_hop(&guard, attempt.url(), attempt.previous());
                         if tld && domain_name(attempt.url()) == host_domain_name
                             || subdomains
-                                && attempt
-                                    .url()
-                                    .host_str()
-                                    .unwrap_or_default()
-                                    .ends_with(host_s.host_str().unwrap_or_default())
+                                && Self::is_subdomain_of(
+                                    attempt.url().host_str().unwrap_or_default(),
+                                    host_s.host_str().unwrap_or_default(),
+                                )
                             || attempt.url().host() == host_s.host()
                         {
                             let carried = carried_redirect_hops();
@@ -3308,17 +3387,81 @@ impl Website {
             // No parsed crawl domain to scope against — still screen
             // every redirect hop for SSRF rather than falling back to a
             // bare auto-follow policy.
-            _ => Self::ssrf_limited_policy(self.configuration.redirect_limit),
+            _ => Self::ssrf_limited_policy(self.configuration.redirect_limit, guard),
         }
     }
 
     /// Setup redirect policy for reqwest.
     pub fn setup_redirect_policy(&self) -> Policy {
+        self.redirect_policy(None)
+    }
+
+    /// [`Self::setup_redirect_policy`], with the client's redirect guard.
+    fn redirect_policy(&self, guard: RedirectWatch) -> Policy {
         match self.configuration.redirect_policy {
-            RedirectPolicy::Loose => Self::ssrf_limited_policy(self.configuration.redirect_limit),
+            RedirectPolicy::Loose => {
+                Self::ssrf_limited_policy(self.configuration.redirect_limit, guard)
+            }
             RedirectPolicy::None => Policy::none(),
-            RedirectPolicy::Strict => self.setup_strict_policy(),
+            RedirectPolicy::Strict => self.strict_policy(guard),
         }
+    }
+
+    /// Wrap the client's resolver so a redirect host cannot resolve to an
+    /// internal address. An opted-out crawl keeps its resolver as is.
+    #[cfg(all(not(feature = "decentralized"), feature = "dns_cache"))]
+    fn guard_resolver(
+        &self,
+        client: ClientBuilder,
+        guard: Arc<crate::utils::redirect_guard::RedirectGuard>,
+    ) -> ClientBuilder {
+        let inner = crate::utils::dns_cache::shared_dns_cache();
+        if self.configuration.allow_internal_redirects {
+            client.dns_resolver(inner)
+        } else {
+            let inner: Arc<dyn crate::client::dns::Resolve> = inner;
+            client.dns_resolver(Arc::new(
+                crate::utils::redirect_guard::GuardedResolver::new(guard, Some(inner)),
+            ))
+        }
+    }
+
+    /// Without `dns_cache` the client's default is the system resolver, and
+    /// the guard does the same lookup itself.
+    #[cfg(all(
+        not(feature = "decentralized"),
+        not(feature = "dns_cache"),
+        not(feature = "reqwest_hickory_dns"),
+        not(feature = "wreq")
+    ))]
+    fn guard_resolver(
+        &self,
+        client: ClientBuilder,
+        guard: Arc<crate::utils::redirect_guard::RedirectGuard>,
+    ) -> ClientBuilder {
+        if self.configuration.allow_internal_redirects {
+            client
+        } else {
+            client.dns_resolver(Arc::new(
+                crate::utils::redirect_guard::GuardedResolver::new(guard, None),
+            ))
+        }
+    }
+
+    /// `reqwest_hickory_dns` or `wreq` without `dns_cache`: the client owns
+    /// a resolver this crate cannot wrap, and swapping it for the system one
+    /// would change every lookup. Enable `dns_cache` for the address check.
+    #[cfg(all(
+        not(feature = "decentralized"),
+        not(feature = "dns_cache"),
+        any(feature = "reqwest_hickory_dns", feature = "wreq")
+    ))]
+    fn guard_resolver(
+        &self,
+        client: ClientBuilder,
+        _guard: Arc<crate::utils::redirect_guard::RedirectGuard>,
+    ) -> ClientBuilder {
+        client
     }
 
     /// Configure the headers to use.
@@ -3363,7 +3506,10 @@ impl Website {
     ))]
     /// Base client configuration.
     pub fn configure_base_client(&self) -> ClientBuilder {
-        let policy = self.setup_redirect_policy();
+        // One guard per client: the policy records the hosts redirects name
+        // and the resolver below checks what they resolve to.
+        let redirect_guard = self.redirect_guard();
+        let policy = self.redirect_policy(Some(redirect_guard.clone()));
 
         let user_agent = match &self.configuration.user_agent {
             Some(ua) => ua.as_str(),
@@ -3435,8 +3581,7 @@ impl Website {
             client
         };
 
-        #[cfg(feature = "dns_cache")]
-        let client = client.dns_resolver(crate::utils::dns_cache::shared_dns_cache());
+        let client = self.guard_resolver(client, redirect_guard);
 
         crate::utils::header_utils::setup_default_headers(client, &self.configuration)
     }
@@ -3448,7 +3593,10 @@ impl Website {
     ))]
     /// Base client configuration.
     pub fn configure_base_client(&self) -> ClientBuilder {
-        let policy = self.setup_redirect_policy();
+        // One guard per client: the policy records the hosts redirects name
+        // and the resolver below checks what they resolve to.
+        let redirect_guard = self.redirect_guard();
+        let policy = self.redirect_policy(Some(redirect_guard.clone()));
 
         let user_agent = match &self.configuration.user_agent {
             Some(ua) => ua.as_str(),
@@ -3509,8 +3657,7 @@ impl Website {
             client
         };
 
-        #[cfg(feature = "dns_cache")]
-        let client = client.dns_resolver(crate::utils::dns_cache::shared_dns_cache());
+        let client = self.guard_resolver(client, redirect_guard);
 
         crate::utils::header_utils::setup_default_headers(client, &self.configuration)
     }
@@ -14912,6 +15059,13 @@ impl Website {
         self
     }
 
+    /// Let a redirect reach a host that resolves to an internal address.
+    /// See [`Configuration::allow_internal_redirects`].
+    pub fn with_allow_internal_redirects(&mut self, allow: bool) -> &mut Self {
+        self.configuration.with_allow_internal_redirects(allow);
+        self
+    }
+
     /// Cap the number of main-frame cross-document navigations per Chrome
     /// `goto`. `None` disables the guard (default).
     ///
@@ -16725,6 +16879,147 @@ async fn not_crawl_blacklist_regex() {
     website.with_blacklist_url(Some(Vec::from(["choosealicense.com".into()])));
     website.crawl().await;
     assert_eq!(website.links_visited.len(), 0);
+}
+
+/// Resolves every name to loopback, as an attacker's DNS record would.
+#[cfg(all(test, not(feature = "decentralized"), not(feature = "wreq")))]
+struct LoopbackDns;
+
+#[cfg(all(test, not(feature = "decentralized"), not(feature = "wreq")))]
+impl crate::client::dns::Resolve for LoopbackDns {
+    fn resolve(&self, _name: crate::client::dns::Name) -> crate::client::dns::Resolving {
+        Box::pin(async move {
+            let addrs: crate::client::dns::Addrs = Box::new(std::iter::once(
+                std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+            ));
+            Ok(addrs)
+        })
+    }
+}
+
+/// A public page answers 302 to a DNS name that resolves to an internal
+/// address. The URL check passes the name; the connect is refused. Returns
+/// the result of the fetch and how many requests the internal server saw.
+#[cfg(all(test, not(feature = "decentralized"), not(feature = "wreq")))]
+async fn fetch_through_a_redirect_to_an_internal_name(
+    policy: RedirectPolicy,
+    allow_internal: bool,
+) -> (Result<reqwest::StatusCode, String>, usize) {
+    use std::io::{Read, Write};
+    use std::sync::atomic::AtomicUsize;
+
+    let internal = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let internal_port = internal.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let seen = hits.clone();
+    std::thread::spawn(move || {
+        for stream in internal.incoming().flatten() {
+            let mut stream = stream;
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            seen.fetch_add(1, Ordering::SeqCst);
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret",
+            );
+        }
+    });
+
+    let public = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let public_addr = public.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in public.incoming().flatten() {
+            let mut stream = stream;
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let resp = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://metadata.attacker.test:{internal_port}/latest/meta-data/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let mut website: Website = Website::new("http://public.test/");
+    website.with_redirect_policy(policy);
+    website.with_allow_internal_redirects(allow_internal);
+    let guard = website.redirect_guard();
+    let client = reqwest::Client::builder()
+        .redirect(website.redirect_policy(Some(guard.clone())))
+        .dns_resolver(Arc::new(
+            crate::utils::redirect_guard::GuardedResolver::new(guard, Some(Arc::new(LoopbackDns))),
+        ))
+        // The start host is public on the wire; only the test routes it here.
+        .resolve("public.test", public_addr)
+        .no_proxy()
+        .build()
+        .unwrap();
+
+    let result = client
+        .get(format!("http://public.test:{}/", public_addr.port()))
+        .send()
+        .await
+        .map(|res| res.status())
+        .map_err(|err| format!("{err:?}"));
+    (result, hits.load(Ordering::SeqCst))
+}
+
+#[tokio::test]
+#[cfg(all(not(feature = "decentralized"), not(feature = "wreq")))]
+async fn redirect_to_a_name_resolving_inside_is_refused_at_connect() {
+    // Strict follows the first off-host hop, so both policies reach it.
+    for policy in [RedirectPolicy::Loose, RedirectPolicy::Strict] {
+        let (result, hits) =
+            fetch_through_a_redirect_to_an_internal_name(policy.clone(), false).await;
+        let err = result.expect_err("the hop resolves to loopback and is refused");
+        assert!(
+            err.contains(crate::utils::redirect_guard::BLOCKED_MESSAGE),
+            "{policy:?}: {err}"
+        );
+        assert_eq!(
+            hits, 0,
+            "{policy:?}: the internal server must see no request"
+        );
+    }
+}
+
+#[tokio::test]
+#[cfg(all(not(feature = "decentralized"), not(feature = "wreq")))]
+async fn allow_internal_redirects_follows_the_hop_as_before() {
+    let (result, hits) =
+        fetch_through_a_redirect_to_an_internal_name(RedirectPolicy::Loose, true).await;
+    assert_eq!(result, Ok(reqwest::StatusCode::OK));
+    assert_eq!(hits, 1);
+}
+
+#[test]
+fn strict_policy_subdomain_needs_a_label_boundary() {
+    assert!(Website::is_subdomain_of("example.com", "example.com"));
+    assert!(Website::is_subdomain_of("blog.example.com", "example.com"));
+    assert!(Website::is_subdomain_of("a.b.example.com", "example.com"));
+    assert!(!Website::is_subdomain_of("evilexample.com", "example.com"));
+    assert!(!Website::is_subdomain_of(
+        "example.com.evil.test",
+        "example.com"
+    ));
+    assert!(!Website::is_subdomain_of("com", "example.com"));
+    assert!(!Website::is_subdomain_of("example.com", ""));
+}
+
+#[test]
+fn ssrf_redirect_check_ignores_one_trailing_dot() {
+    for blocked in [
+        "http://localhost./",
+        "http://app.localhost./",
+        "http://metadata.google.internal./",
+        "http://metadata.goog./",
+    ] {
+        assert!(
+            Website::is_ssrf_redirect(&Url::parse(blocked).unwrap()),
+            "{blocked}"
+        );
+    }
+    assert!(!Website::is_ssrf_redirect(
+        &Url::parse("http://example.com./").unwrap()
+    ));
 }
 
 #[test]
