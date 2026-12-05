@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v2.54.8
+
+1. feat(website): `with_refuse_internal_hosts(true)` refuses any DNS name that resolves only to internal addresses. Off by default. `spider_worker` turns it on with `SPIDER_WORKER_BLOCK_PRIVATE_HOSTS`, and its address check now covers IPv6 private ranges (#484).
+
 ## v2.54.7
 
 1. fix(security): a redirect host is checked against the addresses it resolves to, and subdomain and tld scope compares hosts by public suffix. `with_allow_internal_redirects(true)` restores the old redirect behavior. Reported by Ugur Celik (ucsurf) (#481).
