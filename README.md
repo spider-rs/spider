@@ -131,6 +131,7 @@ Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in 
 - [API docs](https://docs.rs/spider) on docs.rs
 - [Guides](https://spider.cloud/guides/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-guides) for recipes and integrations
 - [Web scraper](https://spider.cloud/web-scraper/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-scraper) to try one page in the browser with no account
+- [Spider Shield](https://spider.cloud/shield/?utm_source=github&utm_medium=readme&utm_campaign=shield&utm_content=spider), a free firewall for every app
 - [Discord](https://discord.spider.cloud) for questions, and [issues](https://github.com/spider-rs/spider/issues) for bugs
 
 ## Contributing
