@@ -131,8 +131,13 @@ Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in 
 - [API docs](https://docs.rs/spider) on docs.rs
 - [Guides](https://spider.cloud/guides/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-guides) for recipes and integrations
 - [Web scraper](https://spider.cloud/web-scraper/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-scraper) to try one page in the browser with no account
-- [Spider Shield](https://spider.cloud/shield/?utm_source=github&utm_medium=readme&utm_campaign=shield&utm_content=spider), a free firewall for every app
 - [Discord](https://discord.spider.cloud) for questions, and [issues](https://github.com/spider-rs/spider/issues) for bugs
+
+## Also from Spider
+
+Spider Shield is a free firewall for Mac, Windows, Linux and Android. It blocks ads, trackers and malware in every app, where a browser extension covers only the browser. Instead of a subscription, Shield shares a little of your spare bandwidth so Spider's customers can load public websites.
+
+[Get Spider Shield](https://spider.cloud/shield/?utm_source=github&utm_medium=readme&utm_campaign=shield-oss&utm_content=spider)
 
 ## Contributing
 
