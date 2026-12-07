@@ -139,9 +139,10 @@ search_brave = ["search"]
 search_context = ["search", "tokio/time"]
 search_bing = ["search"]
 search_tavily = ["search"]
+search_spider_cloud = ["search"]
 
 # Full feature set
-full = ["openai", "chrome", "webdriver", "fs", "skills", "memvid", "scripting", "search_serper", "search_brave", "search_context", "search_bing", "search_tavily", "skills_s3"]
+full = ["openai", "chrome", "webdriver", "fs", "skills", "memvid", "scripting", "search_serper", "search_brave", "search_context", "search_bing", "search_tavily", "search_spider_cloud", "skills_s3"]
 
 [[example]]
 name = "basic_search"

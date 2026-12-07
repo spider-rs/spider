@@ -1336,6 +1336,13 @@ impl AgentBuilder {
         self
     }
 
+    /// Configure with the Spider Cloud search provider.
+    #[cfg(feature = "search_spider_cloud")]
+    pub fn with_search_spider_cloud(mut self, api_key: impl Into<String>) -> Self {
+        self.search_provider = Some(Box::new(crate::search::SpiderCloudProvider::new(api_key)));
+        self
+    }
+
     /// Configure with Bing search provider.
     #[cfg(feature = "search_bing")]
     pub fn with_search_bing(mut self, api_key: impl Into<String>) -> Self {

@@ -7,7 +7,7 @@
 //! - **Concurrent-safe**: Designed to be wrapped in `Arc` for multi-task access
 //! - **Feature-gated**: Only include dependencies you need
 //! - **Multiple LLM providers**: OpenAI, OpenAI-compatible APIs
-//! - **Multiple search providers**: Serper, Brave, Context.dev, Bing, Tavily
+//! - **Multiple search providers**: Spider Cloud, Serper, Brave, Context.dev, Bing, Tavily
 //! - **Browser automation**: Chrome support via chromey
 //!
 //! ## Quick Start
@@ -77,6 +77,7 @@
 //! - `search_context` - Context.dev search with Highlights
 //! - `search_bing` - Bing Search provider
 //! - `search_tavily` - Tavily AI Search provider
+//! - `search_spider_cloud` - Spider Cloud search provider
 //! - `webdriver` - Browser automation via thirtyfour
 //! - `fs` - Tempfile-backed disk storage helpers
 //! - `skills` - Dynamic skill loading for web challenge solving
@@ -311,6 +312,9 @@ pub use search::BingProvider;
 
 #[cfg(feature = "search_tavily")]
 pub use search::TavilyProvider;
+
+#[cfg(feature = "search_spider_cloud")]
+pub use search::SpiderCloudProvider;
 
 #[cfg(feature = "memvid")]
 pub use automation::{

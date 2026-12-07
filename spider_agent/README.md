@@ -7,7 +7,7 @@ A concurrent-safe multimodal agent for web automation and research.
 - **Concurrent-safe**: Designed to be wrapped in `Arc` for multi-task access
 - **Feature-gated**: Only include dependencies you need
 - **Multiple LLM providers**: OpenAI, OpenAI-compatible APIs
-- **Multiple search providers**: Serper, Brave, Bing, Tavily
+- **Multiple search providers**: Spider Cloud, Serper, Brave, Context.dev, Bing, Tavily
 - **HTML extraction**: Clean and extract structured data from web pages
 - **Research synthesis**: Combine search + extraction + LLM synthesis
 
@@ -122,6 +122,7 @@ println!("Summary: {}", research.summary.unwrap());
 | `search_context` | Context.dev search with Highlights |
 | `search_bing` | Bing Search provider |
 | `search_tavily` | Tavily AI Search provider |
+| `search_spider_cloud` | Spider Cloud search provider, key from `SPIDER_CLOUD_API_KEY` |
 | `fs` | Tempfile-backed disk storage helpers |
 | `skills` | Dynamic skill loading for web challenge solving |
 | `memvid` | Long-term experience memory via semantic search |
