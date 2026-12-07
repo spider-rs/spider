@@ -7,7 +7,7 @@
 //! - **Concurrent-safe**: Designed to be wrapped in `Arc` for multi-task access
 //! - **Feature-gated**: Only include dependencies you need
 //! - **Multiple LLM providers**: OpenAI, OpenAI-compatible APIs
-//! - **Multiple search providers**: Serper, Brave, Bing, Tavily
+//! - **Multiple search providers**: Serper, Brave, Context.dev, Bing, Tavily
 //! - **Browser automation**: Chrome support via chromey
 //!
 //! ## Quick Start
@@ -74,6 +74,7 @@
 //! - `search` - Base search functionality
 //! - `search_serper` - Serper.dev search provider
 //! - `search_brave` - Brave Search provider
+//! - `search_context` - Context.dev search with Highlights
 //! - `search_bing` - Bing Search provider
 //! - `search_tavily` - Tavily AI Search provider
 //! - `webdriver` - Browser automation via thirtyfour
@@ -301,6 +302,9 @@ pub use search::SerperProvider;
 
 #[cfg(feature = "search_brave")]
 pub use search::BraveProvider;
+
+#[cfg(feature = "search_context")]
+pub use search::ContextProvider;
 
 #[cfg(feature = "search_bing")]
 pub use search::BingProvider;

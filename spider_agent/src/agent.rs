@@ -1329,6 +1329,13 @@ impl AgentBuilder {
         self
     }
 
+    /// Configure with Context.dev search and query-relevant Highlights.
+    #[cfg(feature = "search_context")]
+    pub fn with_search_context(mut self, api_key: impl Into<String>) -> Self {
+        self.search_provider = Some(Box::new(crate::search::ContextProvider::new(api_key)));
+        self
+    }
+
     /// Configure with Bing search provider.
     #[cfg(feature = "search_bing")]
     pub fn with_search_bing(mut self, api_key: impl Into<String>) -> Self {

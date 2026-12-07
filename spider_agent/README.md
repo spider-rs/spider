@@ -119,6 +119,7 @@ println!("Summary: {}", research.summary.unwrap());
 | `search` | Base search functionality |
 | `search_serper` | Serper.dev search provider |
 | `search_brave` | Brave Search provider |
+| `search_context` | Context.dev search with Highlights |
 | `search_bing` | Bing Search provider |
 | `search_tavily` | Tavily AI Search provider |
 | `fs` | Tempfile-backed disk storage helpers |
@@ -126,6 +127,12 @@ println!("Summary: {}", research.summary.unwrap());
 | `memvid` | Long-term experience memory via semantic search |
 | `scripting` | Embedded pure-Rust Python + JavaScript interpreters for LLM-callable `RunPython` / `RunJavaScript` actions |
 | `full` | All features |
+
+### Context search
+
+Enable `search_context` and configure `Agent::builder().with_search_context(std::env::var("CONTEXT_DEV_API_KEY")?)`. Call `search` or `search_with_options` on the built agent. When using the parent `spider` crate, enable `agent_search_context`.
+
+Requests consume Context API credits and enable Highlights. Unavailable passages use labelled search descriptions. Limits are 1–100 results, a 30-second request deadline, and a 2 MiB response; custom date ranges are rejected. Domain filters, Context-supported country/language codes, and day/week/month/year filters use the existing `SearchOptions` (`uk` maps to `gb`). Other providers and default features are unchanged.
 
 ### Scripting
 
