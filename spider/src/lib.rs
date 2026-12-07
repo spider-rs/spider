@@ -251,6 +251,7 @@
 //! - `agent_fs`: Agent with filesystem support for temp storage.
 //! - `agent_search_serper`: Agent with [Serper](https://serper.dev) search integration.
 //! - `agent_search_brave`: Agent with [Brave Search](https://brave.com/search/api/) integration.
+//! - `agent_search_context`: Agent with Context.dev search and Highlights.
 //! - `agent_search_bing`: Agent with [Bing Search](https://www.microsoft.com/en-us/bing/apis/bing-web-search-api) integration.
 //! - `agent_search_tavily`: Agent with [Tavily](https://tavily.com) search integration.
 //! - `agent_full`: Full agent with all features enabled.
@@ -366,6 +367,7 @@ pub mod agent {
     #[cfg(any(
         feature = "agent_search_serper",
         feature = "agent_search_brave",
+        feature = "agent_search_context",
         feature = "agent_search_bing",
         feature = "agent_search_tavily"
     ))]
@@ -379,6 +381,9 @@ pub mod agent {
 
     #[cfg(feature = "agent_search_brave")]
     pub use spider_agent::BraveProvider;
+
+    #[cfg(feature = "agent_search_context")]
+    pub use spider_agent::ContextProvider;
 
     #[cfg(feature = "agent_search_bing")]
     pub use spider_agent::BingProvider;

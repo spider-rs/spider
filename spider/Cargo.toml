@@ -382,6 +382,7 @@ agent_skills_s3 = ["agent_skills", "spider_agent/skills_s3"]
 agent_fs = ["agent", "spider_agent/fs"]
 agent_search_serper = ["agent", "spider_agent/search_serper"]
 agent_search_brave = ["agent", "spider_agent/search_brave"]
+agent_search_context = ["agent", "spider_agent/search_context"]
 agent_search_bing = ["agent", "spider_agent/search_bing"]
 agent_search_tavily = ["agent", "spider_agent/search_tavily"]
 agent_full = ["agent", "agent_skills", "spider_agent/full"]
@@ -460,7 +461,7 @@ features = [
     "search", "search_serper", "search_brave", "search_bing", "search_tavily", "search_keenable",
     "agent", "agent_chrome", "agent_webdriver", "agent_openai",
     "agent_skills", "agent_fs",
-    "agent_search_serper", "agent_search_brave", "agent_search_bing", "agent_search_tavily",
+    "agent_search_serper", "agent_search_brave", "agent_search_context", "agent_search_bing", "agent_search_tavily",
     "socks", "regex", "glob", "ua_generator",
     "decentralized", "decentralized_headers",
     "sitemap", "full_resources", "remote_addr",
