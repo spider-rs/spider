@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v2.54.9
+
+1. feat(agent): Context.dev search provider behind `search_context`, with `AgentBuilder::with_search_context`. The `spider` crate forwards it as `agent_search_context` (#488).
+2. feat(search): Spider Cloud search provider behind `search_spider_cloud`, with `AgentBuilder::with_search_spider_cloud`. The `spider` crate forwards it as `agent_search_spider_cloud` and adds it to the core search providers as `search_spider_cloud` (#489).
+3. chore(deps): serde_json 1.0.157, which fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (#490).
+
 ## v2.54.8
 
 1. feat(website): `with_refuse_internal_hosts(true)` refuses any DNS name that resolves only to internal addresses. Off by default. `spider_worker` turns it on with `SPIDER_WORKER_BLOCK_PRIVATE_HOSTS`, and its address check now covers IPv6 private ranges (#484).
