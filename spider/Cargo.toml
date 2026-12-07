@@ -368,6 +368,7 @@ search_brave = ["search"]
 search_bing = ["search"]
 search_tavily = ["search"]
 search_keenable = ["search"]
+search_spider_cloud = ["search", "serde"]
 
 # Spider Cloud integration - anti-bot, proxy, API modes
 spider_cloud = ["serde", "reqwest_json"]
@@ -385,6 +386,7 @@ agent_search_brave = ["agent", "spider_agent/search_brave"]
 agent_search_context = ["agent", "spider_agent/search_context"]
 agent_search_bing = ["agent", "spider_agent/search_bing"]
 agent_search_tavily = ["agent", "spider_agent/search_tavily"]
+agent_search_spider_cloud = ["agent", "spider_agent/search_spider_cloud"]
 agent_full = ["agent", "agent_skills", "spider_agent/full"]
 
 # Adaptive wait-for timeout guard — tracks domains that repeatedly produce
@@ -458,10 +460,10 @@ features = [
     "tracing", "simd",
     "webdriver", "webdriver_headed", "webdriver_stealth",
     "webdriver_chrome", "webdriver_firefox", "webdriver_edge", "webdriver_screenshot",
-    "search", "search_serper", "search_brave", "search_bing", "search_tavily", "search_keenable",
+    "search", "search_serper", "search_brave", "search_bing", "search_tavily", "search_keenable", "search_spider_cloud",
     "agent", "agent_chrome", "agent_webdriver", "agent_openai",
     "agent_skills", "agent_fs",
-    "agent_search_serper", "agent_search_brave", "agent_search_context", "agent_search_bing", "agent_search_tavily",
+    "agent_search_serper", "agent_search_brave", "agent_search_context", "agent_search_bing", "agent_search_tavily", "agent_search_spider_cloud",
     "socks", "regex", "glob", "ua_generator",
     "decentralized", "decentralized_headers",
     "sitemap", "full_resources", "remote_addr",

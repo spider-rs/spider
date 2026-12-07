@@ -254,6 +254,7 @@
 //! - `agent_search_context`: Agent with Context.dev search and Highlights.
 //! - `agent_search_bing`: Agent with [Bing Search](https://www.microsoft.com/en-us/bing/apis/bing-web-search-api) integration.
 //! - `agent_search_tavily`: Agent with [Tavily](https://tavily.com) search integration.
+//! - `agent_search_spider_cloud`: Agent with [Spider Cloud](https://spider.cloud) search integration.
 //! - `agent_full`: Full agent with all features enabled.
 //!
 //! ### Search
@@ -264,6 +265,7 @@
 //! - `search_bing`: Enables [Bing Search](https://www.microsoft.com/en-us/bing/apis/bing-web-search-api) integration.
 //! - `search_tavily`: Enables [Tavily](https://tavily.com) search integration.
 //! - `search_keenable`: Enables [Keenable](https://keenable.ai) search integration (works without an API key).
+//! - `search_spider_cloud`: Enables [Spider Cloud](https://spider.cloud) search integration.
 //!
 //! ### Networking
 //!
@@ -369,7 +371,8 @@ pub mod agent {
         feature = "agent_search_brave",
         feature = "agent_search_context",
         feature = "agent_search_bing",
-        feature = "agent_search_tavily"
+        feature = "agent_search_tavily",
+        feature = "agent_search_spider_cloud"
     ))]
     pub use spider_agent::{
         ResearchOptions, ResearchResult, SearchOptions, SearchProvider, SearchResult,
@@ -390,6 +393,9 @@ pub mod agent {
 
     #[cfg(feature = "agent_search_tavily")]
     pub use spider_agent::TavilyProvider;
+
+    #[cfg(feature = "agent_search_spider_cloud")]
+    pub use spider_agent::SpiderCloudProvider;
 }
 
 /// Client interface.

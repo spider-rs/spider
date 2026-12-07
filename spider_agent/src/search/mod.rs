@@ -1,7 +1,7 @@
 //! Web search integration for spider_agent.
 //!
 //! This module provides search provider abstractions and implementations
-//! for integrating web search APIs (Serper, Brave, Context.dev, Bing, Tavily).
+//! for integrating web search APIs (Spider Cloud, Serper, Brave, Context.dev, Bing, Tavily).
 
 #[cfg(feature = "search_bing")]
 mod bing;
@@ -11,6 +11,8 @@ mod brave;
 mod context;
 #[cfg(feature = "search_serper")]
 mod serper;
+#[cfg(feature = "search_spider_cloud")]
+mod spider_cloud;
 #[cfg(feature = "search_tavily")]
 mod tavily;
 
@@ -22,6 +24,8 @@ pub use brave::BraveProvider;
 pub use context::ContextProvider;
 #[cfg(feature = "search_serper")]
 pub use serper::SerperProvider;
+#[cfg(feature = "search_spider_cloud")]
+pub use spider_cloud::SpiderCloudProvider;
 #[cfg(feature = "search_tavily")]
 pub use tavily::TavilyProvider;
 
