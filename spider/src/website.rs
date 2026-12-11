@@ -13935,11 +13935,14 @@ impl Website {
                             let mut stream = response.bytes_stream();
 
                             while let Some(chunk) = stream.next().await {
-                                if let Ok(chunk) = chunk {
-                                    if rewriter.write(&chunk).is_err() {
-                                        wrote_error = true;
-                                        break;
+                                match chunk {
+                                    Ok(chunk) => {
+                                        if rewriter.write(&chunk).is_err() {
+                                            wrote_error = true;
+                                            break;
+                                        }
                                     }
+                                    Err(_) => break,
                                 }
                                 if cell.initialized() {
                                     break;
