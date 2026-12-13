@@ -61,17 +61,49 @@ static ENV_PROXY_HOSTS: LazyLock<Box<[Box<str>]>> = LazyLock::new(|| {
 /// own refusal so both read the same in logs.
 pub const BLOCKED_MESSAGE: &str = "SSRF blocked: redirect target resolves to an internal address";
 
+/// One bit per first octet: set when every address under it is internal.
+/// 0.0.0.0/8 "this network", 10.0.0.0/8 private, 127.0.0.0/8 loopback,
+/// 224.0.0.0/4 multicast, 240.0.0.0/4 reserved and broadcast.
+const V4_WHOLE: [u64; 4] = octet_bits(&[0, 10, 127], 224);
+
+/// One bit per first octet: set when some addresses under it are internal,
+/// so the `match` in [`is_internal_v4`] decides.
+const V4_PART: [u64; 4] = octet_bits(&[100, 168, 169, 172, 192, 198, 203], 256);
+
+const fn octet_bits(octets: &[usize], from: usize) -> [u64; 4] {
+    let mut bits = [0u64; 4];
+    let mut i = 0;
+    while i < octets.len() {
+        bits[octets[i] / 64] |= 1 << (octets[i] % 64);
+        i += 1;
+    }
+    let mut a = from;
+    while a < 256 {
+        bits[a / 64] |= 1 << (a % 64);
+        a += 1;
+    }
+    bits
+}
+
 /// IPv4 space a redirect must not reach.
 ///
 /// The rule is the IANA IPv4 special-purpose registry: every block it does
 /// not mark globally reachable is internal, plus multicast and the one
 /// public address a cloud serves its own VMs from. A new range belongs in
-/// this match and in `SPECIAL_V4` in the tests below, nowhere else.
+/// the tables above or this match, and in `SPECIAL_V4` in the tests below.
+///
+/// Most addresses are decided by one table lookup on the first octet, so
+/// a public address costs about as much as the narrower check this replaced.
 pub fn is_internal_v4(v4: Ipv4Addr) -> bool {
     let [a, b, c, d] = v4.octets();
+    let (word, bit) = (usize::from(a >> 6), 1u64 << (a & 63));
+    if V4_WHOLE[word] & bit != 0 {
+        return true;
+    }
+    if V4_PART[word] & bit == 0 {
+        return false;
+    }
     match a {
-        // 0.0.0.0/8 "this network", 10.0.0.0/8 private, 127.0.0.0/8 loopback.
-        0 | 10 | 127 => true,
         // 100.64.0.0/10 shared address space (RFC 6598).
         100 => b & 0xc0 == 64,
         // 168.63.129.16, a cloud platform address in public space.
@@ -92,8 +124,6 @@ pub fn is_internal_v4(v4: Ipv4Addr) -> bool {
         198 => b & 0xfe == 18 || (b == 51 && c == 100),
         // 203.0.113.0/24 documentation.
         203 => b == 0 && c == 113,
-        // 224.0.0.0/4 multicast, 240.0.0.0/4 reserved, and broadcast.
-        224..=255 => true,
         _ => false,
     }
 }
@@ -587,6 +617,34 @@ mod tests {
             "223.255.255.255",
         ] {
             assert!(!is_internal_v4(public.parse().unwrap()), "{public}");
+        }
+    }
+
+    /// The first-octet tables and the match agree with `SPECIAL_V4` at the
+    /// first and last address of every /24 (every block is a /24 or wider,
+    /// except the /32 checked above).
+    #[test]
+    fn every_ipv4_slash_24_matches_the_block_table() {
+        let blocks: Vec<(u32, u32)> = SPECIAL_V4
+            .iter()
+            .map(|(f, l)| {
+                (
+                    u32::from(f.parse::<Ipv4Addr>().unwrap()),
+                    u32::from(l.parse::<Ipv4Addr>().unwrap()),
+                )
+            })
+            .filter(|(f, l)| l > f)
+            .collect();
+        for net in 0..1u32 << 24 {
+            for n in [net << 8, net << 8 | 0xfe] {
+                let want = blocks.iter().any(|&(f, l)| (f..=l).contains(&n));
+                assert_eq!(
+                    is_internal_v4(Ipv4Addr::from(n)),
+                    want,
+                    "{}",
+                    Ipv4Addr::from(n)
+                );
+            }
         }
     }
 
