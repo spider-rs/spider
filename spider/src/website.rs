@@ -3205,14 +3205,34 @@ impl Website {
         }
     }
 
+    /// Whether the redirect policy refuses a hop to `url` for its host.
+    ///
+    /// A hop that stays on the host the previous hop came from, over http or
+    /// https, is not refused. The crawl can only be on an internal host
+    /// because the operator started there: every hop that led there passed
+    /// this check first. So a crawl of `http://10.0.0.5/` follows that
+    /// host's own redirect to `/login`, and a public page still cannot send
+    /// the crawler to any internal address.
+    fn refuses_redirect_to(url: &Url, previous: &[Url]) -> bool {
+        if !Self::is_ssrf_redirect(url) {
+            return false;
+        }
+        let stays = matches!(url.scheme(), "http" | "https")
+            && url.host().is_some()
+            && previous
+                .last()
+                .is_some_and(|from| from.host() == url.host());
+        !stays
+    }
+
     /// Redirect policy for `Loose` (and the no-parsed-domain fallback):
     /// the same hop cap as `Policy::limited`, but every hop is first
-    /// screened by [`Website::is_ssrf_redirect`].
+    /// screened by [`Website::refuses_redirect_to`].
     fn ssrf_limited_policy(limit: usize, guard: RedirectWatch) -> Policy {
         use crate::client::redirect::Attempt;
 
         Policy::custom(move |attempt: Attempt| {
-            if Self::is_ssrf_redirect(attempt.url()) {
+            if Self::refuses_redirect_to(attempt.url(), attempt.previous()) {
                 attempt.error("SSRF blocked: redirect to internal address")
             } else if attempt.previous().len() + carried_redirect_hops() > limit {
                 attempt.error("too many redirects")
@@ -3333,7 +3353,7 @@ impl Website {
                     let initial_redirect = Arc::new(AtomicU8::new(0));
 
                     move |attempt: Attempt| {
-                        if Self::is_ssrf_redirect(attempt.url()) {
+                        if Self::refuses_redirect_to(attempt.url(), attempt.previous()) {
                             return attempt.error("SSRF blocked: redirect to internal address");
                         }
                         Self::watch_hop(&guard, attempt.url(), attempt.previous());
@@ -17042,6 +17062,56 @@ fn strict_policy_subdomain_needs_a_label_boundary() {
     ));
     assert!(!Website::is_subdomain_of("com", "example.com"));
     assert!(!Website::is_subdomain_of("example.com", ""));
+}
+
+#[test]
+fn a_redirect_that_stays_on_an_internal_host_is_followed() {
+    let url = |s: &str| Url::parse(s).unwrap();
+    // A crawl started on an internal host follows that host's redirects,
+    // to another path, port or scheme.
+    for (from, to) in [
+        ("http://10.0.0.5/", "http://10.0.0.5/login"),
+        (
+            "http://100.101.102.103:3000/",
+            "http://100.101.102.103:3000/app",
+        ),
+        ("http://192.168.1.1/", "https://192.168.1.1/"),
+        ("http://[fd00::5]/", "http://[fd00::5]:8080/"),
+        ("http://localhost:3000/", "http://localhost:3000/home"),
+    ] {
+        assert!(
+            !Website::refuses_redirect_to(&url(to), &[url(from)]),
+            "{from} -> {to}"
+        );
+    }
+    // Any other hop into internal space is still refused.
+    for (prev, to) in [
+        (vec![], "http://10.0.0.5/"),
+        (
+            vec!["http://example.com/"],
+            "http://169.254.169.254/latest/meta-data",
+        ),
+        (vec!["http://93.184.216.34/"], "http://100.100.100.200/"),
+        (vec!["http://10.0.0.5/"], "http://10.0.0.6/"),
+        (vec!["http://10.0.0.5/"], "http://[::ffff:10.0.0.5]/"),
+        (
+            vec!["http://10.0.0.5/", "http://example.com/"],
+            "http://10.0.0.5/",
+        ),
+        (vec!["http://127.0.0.1/"], "ftp://127.0.0.1/"),
+        (vec!["http://localhost/"], "http://app.localhost/"),
+    ] {
+        let prev: Vec<Url> = prev.into_iter().map(url).collect();
+        assert!(
+            Website::refuses_redirect_to(&url(to), &prev),
+            "{prev:?} -> {to}"
+        );
+    }
+    // A public target is never refused.
+    assert!(!Website::refuses_redirect_to(
+        &url("https://example.com/"),
+        &[url("http://10.0.0.5/")]
+    ));
 }
 
 #[test]
