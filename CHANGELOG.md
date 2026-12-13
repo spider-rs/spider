@@ -4,8 +4,8 @@
 
 ## v2.54.10
 
-1. fix(security): the redirect guard treats as internal every IPv4 and IPv6 block that the IANA special-purpose registries do not mark globally reachable, multicast, and the IPv6 forms that carry an internal IPv4 address. 2.54.9 let a redirect reach 100.64.0.0/10, 198.18.0.0/15 and NAT64, 6to4 or IPv4-compatible forms of an internal address. The redirect policy and the connect-time check share one classifier. Reported by Zachariah Mithani of AploSec (#495).
-2. fix(redirect): a redirect that stays on the host it came from is not refused for that host, so a crawl that starts on an internal address follows its own redirects. Most IPv4 addresses are classified with one table lookup (#496).
+1. fix(security): the redirect guard checks targets against the IANA special-purpose address registries, in one classifier shared by the redirect policy and the connect-time check (#495).
+2. fix(redirect): a redirect that stays on the same host is followed (#496).
 3. fix(sitemap): stop reading the response body after a read error (#494).
 
 ## v2.54.9
