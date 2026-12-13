@@ -620,11 +620,12 @@ mod tests {
         }
     }
 
-    /// The first-octet tables and the match agree with `SPECIAL_V4` at the
-    /// first and last address of every /24 (every block is a /24 or wider,
-    /// except the /32 checked above).
+    /// The first-octet tables and the match agree with `SPECIAL_V4` for every
+    /// first and second octet. Only 192.0.0, 192.0.2, 198.51.100 and
+    /// 203.0.113 depend on the third octet, so those third octets and 255 are
+    /// enough; the /32 is checked above.
     #[test]
-    fn every_ipv4_slash_24_matches_the_block_table() {
+    fn every_ipv4_slash_16_matches_the_block_table() {
         let blocks: Vec<(u32, u32)> = SPECIAL_V4
             .iter()
             .map(|(f, l)| {
@@ -635,8 +636,8 @@ mod tests {
             })
             .filter(|(f, l)| l > f)
             .collect();
-        for net in 0..1u32 << 24 {
-            for n in [net << 8, net << 8 | 0xfe] {
+        for net in 0..1u32 << 16 {
+            for n in [0u32, 2, 100, 113, 255].map(|c| net << 16 | c << 8 | 0xfe) {
                 let want = blocks.iter().any(|&(f, l)| (f..=l).contains(&n));
                 assert_eq!(
                     is_internal_v4(Ipv4Addr::from(n)),

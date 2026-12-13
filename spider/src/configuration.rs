@@ -360,7 +360,8 @@ pub struct Configuration {
     /// link-local address. Off by default: a redirect that leaves the crawl
     /// for a name resolving inside is refused at connect time. A crawl whose
     /// start host is itself internal is never affected. A redirect to a
-    /// literal internal address is refused either way.
+    /// literal internal address is refused either way, unless it stays on
+    /// the host the previous hop came from.
     pub allow_internal_redirects: bool,
     /// Refuse every DNS name that resolves only to loopback, private or
     /// link-local addresses, not just the hosts redirects name. Off by
