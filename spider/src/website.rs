@@ -3163,6 +3163,9 @@ impl Website {
     /// This reads the URL only. A DNS name that resolves to an internal
     /// address passes here and is caught at connect time by
     /// `utils::redirect_guard`.
+    ///
+    /// The redirect policies call it through
+    /// [`Website::refuses_redirect_to`], which lets a hop stay on its host.
     fn is_ssrf_redirect(url: &Url) -> bool {
         use crate::utils::redirect_guard::{is_internal_v4, is_internal_v6};
         use std::net::IpAddr;
