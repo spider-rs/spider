@@ -149,8 +149,9 @@ pub fn is_internal_v6(v6: Ipv6Addr) -> bool {
         // 2001:db8::/32 and 3fff::/20 documentation.
         || (s[0] == 0x2001 && s[1] == 0xdb8)
         || (s[0] == 0x3fff && s[1] & 0xf000 == 0)
-        // 100::/64 discard-only and 5f00::/16 segment routing.
-        || s[..4] == [0x100, 0, 0, 0]
+        // 100::/64 discard-only, 100:0:0:1::/64 dummy prefix and
+        // 5f00::/16 segment routing.
+        || (s[..3] == [0x100, 0, 0] && s[3] <= 1)
         || s[0] == 0x5f00
         // 64:ff9b:1::/48 is NAT64 for local use, with a prefix length this
         // check cannot know, so the whole block is internal.
@@ -611,6 +612,7 @@ mod tests {
             "3fff::1",
             "3fff:fff:ffff::1",
             "100::1",
+            "100:0:0:1::1",
             "5f00::1",
             // Local-use NAT64, whatever it carries.
             "64:ff9b:1::808:808",
@@ -633,7 +635,7 @@ mod tests {
             "2001:200::1",
             "2001:db9::1",
             "3fff:1000::1",
-            "100:0:0:1::1",
+            "100:0:0:2::1",
             "fbff::1",
             "fe7f::1",
             "64:ff9b::808:808",
