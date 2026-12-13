@@ -3164,29 +3164,8 @@ impl Website {
     /// address passes here and is caught at connect time by
     /// `utils::redirect_guard`.
     fn is_ssrf_redirect(url: &Url) -> bool {
-        use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-
-        fn is_internal_v4(v4: Ipv4Addr) -> bool {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                // RFC 1122 reserves all of 0.0.0.0/8 as "this network";
-                // `is_unspecified` only matches 0.0.0.0 itself.
-                || v4.octets()[0] == 0
-        }
-
-        fn is_internal_v6(v6: Ipv6Addr) -> bool {
-            v6.is_loopback()
-                || v6.is_unspecified()
-                // fc00::/7 is the IPv6 side of RFC 1918, and where the
-                // cloud metadata service answers (fd00:ec2::254).
-                || v6.is_unique_local()
-                // fe80::/10 is the IPv6 side of 169.254.0.0/16.
-                || v6.is_unicast_link_local()
-                || v6.to_ipv4_mapped().is_some_and(is_internal_v4)
-        }
+        use crate::utils::redirect_guard::{is_internal_v4, is_internal_v6};
+        use std::net::IpAddr;
 
         let scheme = url.scheme();
         if scheme != "http" && scheme != "https" {
@@ -17796,9 +17775,32 @@ mod tests {
             "http://10.0.0.5/",
             "http://192.168.1.1/",
             "http://172.16.0.1/",
+            // Shared address space, both edges and one inside.
+            "http://100.64.0.1/",
+            "http://100.100.100.200/latest/meta-data",
+            "http://100.127.255.254/",
+            "http://192.0.0.192/",
+            "http://168.63.129.16/",
+            // Benchmarking, documentation, multicast and reserved space.
+            "http://198.18.0.1/",
+            "http://198.19.255.254/",
+            "http://203.0.113.5/",
+            "http://224.0.0.1/",
+            "http://240.0.0.1/",
             "http://[::1]/",
             "http://[::ffff:127.0.0.1]/",
             "http://[::ffff:255.255.255.255]/",
+            // IPv4-compatible, NAT64 and 6to4 forms of an internal address.
+            "http://[::a00:5]/",
+            "http://[::100.100.100.200]/",
+            "http://[64:ff9b::7f00:1]/",
+            "http://[64:ff9b::a9fe:a9fe]/",
+            "http://[64:ff9b:1::808:808]/",
+            "http://[2002:a9fe:a9fe::]/",
+            "http://[2002:6440:1::]/",
+            "http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/",
+            "http://[fec0::1]/",
+            "http://[ff02::1]/",
             "http://[fc00::1]/",
             // IPv6 endpoint of the cloud metadata service.
             "http://[fd00:ec2::254]/latest/meta-data/",
@@ -17815,6 +17817,15 @@ mod tests {
             "https://api.github.com/repos",
             "http://93.184.216.34/",
             "http://[2606:4700:4700::1111]/",
+            // Just outside the special blocks: public.
+            "http://100.63.255.255/",
+            "http://100.128.0.1/",
+            "http://198.17.255.255/",
+            "http://198.20.0.1/",
+            // The same IPv6 forms carrying a public address stay allowed.
+            "http://[64:ff9b::808:808]/",
+            "http://[2002:5db8:d822::]/",
+            "http://[::808:808]/",
         ] {
             assert!(
                 !super::Website::is_ssrf_redirect(&Url::parse(allowed).unwrap()),

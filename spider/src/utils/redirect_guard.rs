@@ -62,27 +62,101 @@ static ENV_PROXY_HOSTS: LazyLock<Box<[Box<str>]>> = LazyLock::new(|| {
 pub const BLOCKED_MESSAGE: &str = "SSRF blocked: redirect target resolves to an internal address";
 
 /// IPv4 space a redirect must not reach.
+///
+/// The rule is the IANA IPv4 special-purpose registry: every block it does
+/// not mark globally reachable is internal, plus multicast and the one
+/// public address a cloud serves its own VMs from. A new range belongs in
+/// this match and in `SPECIAL_V4` in the tests below, nowhere else.
 pub fn is_internal_v4(v4: Ipv4Addr) -> bool {
-    v4.is_loopback()
-        || v4.is_private()
-        || v4.is_link_local()
-        || v4.is_unspecified()
-        || v4.is_broadcast()
-        // RFC 1122 reserves all of 0.0.0.0/8 as "this network";
-        // `is_unspecified` only matches 0.0.0.0 itself.
-        || v4.octets()[0] == 0
+    let [a, b, c, d] = v4.octets();
+    match a {
+        // 0.0.0.0/8 "this network", 10.0.0.0/8 private, 127.0.0.0/8 loopback.
+        0 | 10 | 127 => true,
+        // 100.64.0.0/10 shared address space (RFC 6598).
+        100 => b & 0xc0 == 64,
+        // 168.63.129.16, a cloud platform address in public space.
+        168 => [b, c, d] == [63, 129, 16],
+        // 169.254.0.0/16 link-local.
+        169 => b == 254,
+        // 172.16.0.0/12 private.
+        172 => b & 0xf0 == 16,
+        192 => match b {
+            // 192.0.0.0/24 protocol assignments and 192.0.2.0/24
+            // documentation.
+            0 => c == 0 || c == 2,
+            // 192.168.0.0/16 private.
+            168 => true,
+            _ => false,
+        },
+        // 198.18.0.0/15 benchmarking and 198.51.100.0/24 documentation.
+        198 => b & 0xfe == 18 || (b == 51 && c == 100),
+        // 203.0.113.0/24 documentation.
+        203 => b == 0 && c == 113,
+        // 224.0.0.0/4 multicast, 240.0.0.0/4 reserved, and broadcast.
+        224..=255 => true,
+        _ => false,
+    }
+}
+
+/// The IPv4 address that an IPv6 address carries in one of these forms:
+///
+/// - IPv4-mapped, `::ffff:0:0/96`;
+/// - IPv4-compatible, `::/96`;
+/// - NAT64, the well-known `64:ff9b::/96`;
+/// - 6to4, `2002::/16`, with the address in bits 16 to 47.
+fn embedded_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
+    match v6.segments() {
+        [0, 0, 0, 0, 0, 0xffff, hi, lo]
+        | [0, 0, 0, 0, 0, 0, hi, lo]
+        | [0x64, 0xff9b, 0, 0, 0, 0, hi, lo]
+        | [0x2002, hi, lo, _, _, _, _, _] => Some(v4_from(hi, lo)),
+        _ => None,
+    }
+}
+
+/// The IPv4 address in an ISATAP interface identifier, `::0:5efe:a.b.c.d`
+/// or `::200:5efe:a.b.c.d` under any /64 prefix (RFC 5214).
+fn isatap_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
+    match v6.segments() {
+        [_, _, _, _, 0 | 0x200, 0x5efe, hi, lo] => Some(v4_from(hi, lo)),
+        _ => None,
+    }
+}
+
+fn v4_from(hi: u16, lo: u16) -> Ipv4Addr {
+    let [a, b] = hi.to_be_bytes();
+    let [c, d] = lo.to_be_bytes();
+    Ipv4Addr::new(a, b, c, d)
 }
 
 /// IPv6 space a redirect must not reach.
+///
+/// The IPv6 side of [`is_internal_v4`]: the blocks the IANA IPv6
+/// special-purpose registry does not mark globally reachable, plus
+/// multicast, plus every form that carries an internal IPv4 address.
 pub fn is_internal_v6(v6: Ipv6Addr) -> bool {
+    let s = v6.segments();
     v6.is_loopback()
         || v6.is_unspecified()
-        // fc00::/7 is the IPv6 side of RFC 1918, and where the
-        // cloud metadata service answers (fd00:ec2::254).
-        || v6.is_unique_local()
-        // fe80::/10 is the IPv6 side of 169.254.0.0/16.
-        || v6.is_unicast_link_local()
-        || v6.to_ipv4_mapped().is_some_and(is_internal_v4)
+        // fc00::/7 unique local, the IPv6 side of RFC 1918.
+        || s[0] & 0xfe00 == 0xfc00
+        // fe80::/10 link-local and the retired fec0::/10 site-local.
+        || s[0] & 0xff80 == 0xfe80
+        // ff00::/8 multicast.
+        || s[0] & 0xff00 == 0xff00
+        // 2001::/23 protocol assignments, Teredo (2001::/32) included.
+        || (s[0] == 0x2001 && s[1] & 0xfe00 == 0)
+        // 2001:db8::/32 and 3fff::/20 documentation.
+        || (s[0] == 0x2001 && s[1] == 0xdb8)
+        || (s[0] == 0x3fff && s[1] & 0xf000 == 0)
+        // 100::/64 discard-only and 5f00::/16 segment routing.
+        || s[..4] == [0x100, 0, 0, 0]
+        || s[0] == 0x5f00
+        // 64:ff9b:1::/48 is NAT64 for local use, with a prefix length this
+        // check cannot know, so the whole block is internal.
+        || s[..3] == [0x64, 0xff9b, 1]
+        || embedded_ipv4(v6).is_some_and(is_internal_v4)
+        || isatap_ipv4(v6).is_some_and(is_internal_v4)
 }
 
 /// Whether `ip` is in space a redirect must not reach.
@@ -464,6 +538,114 @@ mod tests {
             .map_err(|e| e.to_string())
     }
 
+    /// Every IPv4 block the guard treats as internal, as first and last
+    /// address. Keep in step with the match in `is_internal_v4`.
+    const SPECIAL_V4: [(&str, &str); 16] = [
+        ("0.0.0.0", "0.255.255.255"),
+        ("10.0.0.0", "10.255.255.255"),
+        ("100.64.0.0", "100.127.255.255"),
+        ("127.0.0.0", "127.255.255.255"),
+        ("168.63.129.16", "168.63.129.16"),
+        ("169.254.0.0", "169.254.255.255"),
+        ("172.16.0.0", "172.31.255.255"),
+        ("192.0.0.0", "192.0.0.255"),
+        ("192.0.2.0", "192.0.2.255"),
+        ("192.168.0.0", "192.168.255.255"),
+        ("198.18.0.0", "198.19.255.255"),
+        ("198.51.100.0", "198.51.100.255"),
+        ("203.0.113.0", "203.0.113.255"),
+        ("224.0.0.0", "239.255.255.255"),
+        ("240.0.0.0", "255.255.255.254"),
+        ("255.255.255.255", "255.255.255.255"),
+    ];
+
+    #[test]
+    fn every_special_ipv4_block_is_internal_and_its_neighbours_are_not() {
+        let internal = |n: u32| is_internal_v4(Ipv4Addr::from(n));
+        for (first, last) in SPECIAL_V4 {
+            let lo = u32::from(first.parse::<Ipv4Addr>().unwrap());
+            let hi = u32::from(last.parse::<Ipv4Addr>().unwrap());
+            for n in [lo, lo + (hi - lo) / 2, hi] {
+                assert!(internal(n), "{} in {first}..{last}", Ipv4Addr::from(n));
+            }
+            // The address on each side is public unless another block owns it.
+            for n in [lo.checked_sub(1), hi.checked_add(1)].into_iter().flatten() {
+                let owned = SPECIAL_V4.iter().any(|(f, l)| {
+                    let f = u32::from(f.parse::<Ipv4Addr>().unwrap());
+                    let l = u32::from(l.parse::<Ipv4Addr>().unwrap());
+                    (f..=l).contains(&n)
+                });
+                assert_eq!(internal(n), owned, "{} beside {first}", Ipv4Addr::from(n));
+            }
+        }
+        for public in [
+            "1.1.1.1",
+            "8.8.8.8",
+            "93.184.216.34",
+            "192.88.99.1",
+            "223.255.255.255",
+        ] {
+            assert!(!is_internal_v4(public.parse().unwrap()), "{public}");
+        }
+    }
+
+    #[test]
+    fn every_special_ipv6_block_is_internal() {
+        for ip in [
+            "::",
+            "::1",
+            "fc00::1",
+            "fdff:ffff::1",
+            "fd00:ec2::254",
+            "fe80::1",
+            "febf::1",
+            "fec0::1",
+            "feff::1",
+            "ff02::1",
+            "ffff::1",
+            // 2001::/23, Teredo included.
+            "2001::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "2001:1ff:ffff::1",
+            "2001:db8::1",
+            "3fff::1",
+            "3fff:fff:ffff::1",
+            "100::1",
+            "5f00::1",
+            // Local-use NAT64, whatever it carries.
+            "64:ff9b:1::808:808",
+            // Forms that carry an internal IPv4 address.
+            "::ffff:169.254.169.254",
+            "::169.254.169.254",
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b::6464:64c8",
+            "2002:a9fe:a9fe::",
+            "2002:6464:64c8::1",
+            "2002:c612:1::",
+            "2606:4700::5efe:10.0.0.5",
+            "2606:4700::200:5efe:169.254.169.254",
+        ] {
+            assert!(is_internal_v6(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in [
+            "2001:4860:4860::8888",
+            "2606:4700:4700::1111",
+            "2001:200::1",
+            "2001:db9::1",
+            "3fff:1000::1",
+            "100:0:0:1::1",
+            "fbff::1",
+            "fe7f::1",
+            "64:ff9b::808:808",
+            "64:ff9b:2::808:808",
+            "::ffff:8.8.8.8",
+            "2002:808:808::",
+            "2606:4700::5efe:8.8.8.8",
+        ] {
+            assert!(!is_internal_v6(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
     #[tokio::test]
     async fn watched_name_with_an_internal_address_is_refused() {
         for ip in [
@@ -471,9 +653,17 @@ mod tests {
             "127.0.0.1",
             "10.0.0.5",
             "192.168.1.1",
+            "100.64.0.1",
+            "100.100.100.200",
+            "198.18.0.1",
+            "192.0.0.192",
+            "168.63.129.16",
             "::1",
             "fd00:ec2::254",
             "::ffff:169.254.169.254",
+            "64:ff9b::a9fe:a9fe",
+            "2002:6464:64c8::",
+            "::100.100.100.200",
         ] {
             let guard = guard("https://example.com/");
             assert!(lookup(&guard, "93.184.216.34", "example.com").await.is_ok());
