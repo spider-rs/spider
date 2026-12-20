@@ -125,6 +125,10 @@ Every option is in the [`Configuration` docs](https://docs.rs/spider/latest/spid
 
 Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in with OAuth on the first tool call. To run an MCP server on your own machine, install the `spider_mcp` crate. Coding agents working in this repository start at [`AGENTS.md`](https://github.com/spider-rs/spider/blob/main/AGENTS.md).
 
+## Built with Spider
+
+- [Crawlmoth](https://crawlmoth.com/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=built-with-crawlmoth): a desktop website crawler and SEO audit app.
+
 ## Learn more
 
 - [73 runnable examples](https://github.com/spider-rs/spider/tree/main/examples)
