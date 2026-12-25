@@ -21,4 +21,4 @@ This policy covers the `spider`, `spider_agent`, `spider_cli`, `spider_utils`, `
 
 ## Supported Versions
 
-Security fixes are applied to the latest release only. We recommend always using the most recent version.
+Spider 2.54 is the final feature version. We apply security fixes to the latest 2.54.x release only, so keep your dependency on the newest 2.54.x.

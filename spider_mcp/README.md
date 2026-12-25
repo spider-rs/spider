@@ -1,5 +1,7 @@
 # spider_mcp
 
+> **Status:** 2.54 is the final feature version. Security fixes still ship as 2.54.x releases. The [Spider README](https://github.com/spider-rs/spider#readme) has the details.
+
 MCP (Model Context Protocol) server that exposes the [Spider](https://github.com/spider-rs/spider) web crawler as tools an AI assistant can call.
 
 ## Tools

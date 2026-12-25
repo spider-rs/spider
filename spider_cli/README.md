@@ -2,6 +2,8 @@
 
 ![crate version](https://img.shields.io/crates/v/spider_cli.svg)
 
+> **Status:** 2.54 is the final feature version. Security fixes still ship as 2.54.x releases. The [Spider README](https://github.com/spider-rs/spider#readme) has the details.
+
 A fast command-line spider (web crawler) for scraping websites.
 
 ## Dependencies
