@@ -20,6 +20,8 @@
   <a href="https://discord.spider.cloud">Discord</a>
 </p>
 
+> **Status:** Spider 2.54 is the final feature version of the open source crate. It stays on GitHub and crates.io under the MIT license, and security fixes still ship as 2.54.x releases. New engine work now happens in the private code behind [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=status).
+
 Spider crawls a site concurrently and hands you each page as it lands. It fetches over plain HTTP, and with the `chrome` feature it renders pages that need JavaScript in headless Chrome. On an Apple M1 Max it crawled 100,000 pages over loopback in 3.9 seconds. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the setup.
 
 ## Quickstart
@@ -80,7 +82,7 @@ let mut website = Website::new("https://example.com")
 
 | | The crate, on your machine | Spider Cloud |
 |---|---|---|
-| Crawl, follow links, stream pages | Yes | Yes, same engine |
+| Crawl, follow links, stream pages | Yes | Yes |
 | Pages that need JavaScript | Your own Chrome, with the `chrome` feature | Browsers run on Spider's side |
 | Proxies | Bring your own | In every request, exits in 199+ countries |
 | Scale | One machine, or your own `spider_worker` hosts | Managed, nothing to run |
@@ -139,7 +141,7 @@ Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in 
 
 ## Contributing
 
-Pull requests are welcome. [`CONTRIBUTING.md`](https://github.com/spider-rs/spider/blob/main/CONTRIBUTING.md) covers setup and tests.
+Bug reports and small fixes are welcome. The feature set is final, so new features belong in a fork. [`CONTRIBUTING.md`](https://github.com/spider-rs/spider/blob/main/CONTRIBUTING.md) covers setup and tests.
 
 ## License
 

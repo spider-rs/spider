@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v2.54.11
+
+1. docs: 2.54 is the final feature version of the open source crate. Security fixes still ship as 2.54.x releases. This release has no code changes.
+
 ## v2.54.10
 
 1. fix(security): the redirect guard checks targets against the IANA special-purpose address registries, in one classifier shared by the redirect policy and the connect-time check (#495).

@@ -1,8 +1,8 @@
 [package]
 name = "spider"
-version = "2.54.10"
+version = "2.54.11"
 authors = ["j-mendez <jeff@spider.cloud>"]
-description = "A web crawler and scraper in Rust. The engine behind Spider Cloud."
+description = "A web crawler and scraper in Rust."
 repository = "https://github.com/spider-rs/spider"
 readme = "../README.md"
 keywords = ["crawler", "spider", "scraper", "web-scraping", "headless-chrome"]
@@ -143,11 +143,11 @@ features = ["serde", "headers", "dynamic-versions"]
 
 [dependencies.spider_agent_types]
 path = "../spider_agent_types"
-version = "2.54.10"
+version = "2.54.11"
 
 [dependencies.spider_agent]
 path = "../spider_agent"
-version = "2.54.10"
+version = "2.54.11"
 optional = true
 default-features = false
 

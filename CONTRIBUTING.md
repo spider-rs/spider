@@ -1,6 +1,6 @@
 # Contributing to Spider
 
-Thanks for taking the time to contribute! Spider is an open-source web crawler and scraper built in Rust, and contributions of all kinds are welcome — bug fixes, new features, documentation improvements, and performance optimizations.
+Spider 2.54 is the final feature version of this crate. Bug reports and small fixes are welcome, and security fixes ship as 2.54.x releases. We do not take pull requests that add features. The MIT license lets you add them in a fork.
 
 ## Getting Started
 
@@ -55,14 +55,6 @@ Open an issue at [github.com/spider-rs/spider/issues](https://github.com/spider-
 - Spider version, Rust version, and OS
 - A minimal code example or URL that triggers the bug
 
-### Suggesting Features
-
-Open an issue describing:
-
-- The use case and why it matters
-- A proposed API or behavior
-- A practical example showing how it would be used
-
 ### Pull Requests
 
 1. Fork the repo and create a branch from `main`
@@ -74,20 +66,11 @@ Open an issue describing:
 
 #### PR Guidelines
 
-- **One PR per feature or fix** — keep changes focused
-- **Add tests** — new features and bug fixes need test coverage. If testing is difficult, mention it in the PR and we'll help
+- **One PR per fix.** Do not mix in unrelated changes
+- **Add a test** that fails without the fix. If that is difficult, say so in the PR and we'll help
 - **Update docs** — if your change affects public API or behavior, update the relevant README or doc comments
 - **Write clear commit messages** — describe what changed and why
 - **Keep PRs small** — smaller PRs are easier to review and merge faster
-
-### Feature Flags
-
-Spider uses feature flags extensively. When adding new functionality:
-
-- Gate optional dependencies behind a feature flag
-- Add the flag to `spider/Cargo.toml` with a descriptive comment
-- Document the flag in the crate's README if it's user-facing
-- Make sure the default feature set still compiles: `cargo check --no-default-features`
 
 ### Testing
 
@@ -116,7 +99,7 @@ cargo bench
 
 ## Questions?
 
-- Open a [GitHub Discussion](https://github.com/spider-rs/spider/discussions) for questions or ideas
+- Open a [GitHub Discussion](https://github.com/spider-rs/spider/discussions) for questions
 - Join [Discord](https://discord.spider.cloud) for real-time help
 
 ## License
