@@ -1,15 +1,24 @@
-name: Feature idea
-description: The feature set is final. Tell us about a gap, or build it in a fork.
+name: Feature Request
+description: Suggest a new feature or improvement
 labels: ["enhancement"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Spider 2.54 is the final feature version, so we do not plan to build new features here. The MIT license lets you add them in a fork. For something that is broken, use the bug report form.
   - type: textarea
     id: problem
     attributes:
-      label: What are you trying to do?
-      description: Describe the use case. Someone may know a way to do it with 2.54.
+      label: What problem does this solve?
+      description: Describe the use case or pain point.
     validations:
       required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How you'd like it to work. Include API examples if you have them.
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches you've thought about or workarounds you're using.

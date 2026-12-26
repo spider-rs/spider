@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+## v2.54.12
+
+1. docs: the READMEs and crate docs start with Spider Cloud, then show local crawling. New features are welcome again. This release has no code changes.
+
 ## v2.54.11
 
-1. docs: 2.54 is the final feature version of the open source crate. Security fixes still ship as 2.54.x releases. This release has no code changes.
+1. docs only. This release has no code changes.
 
 ## v2.54.10
 

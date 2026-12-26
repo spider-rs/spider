@@ -1,7 +1,5 @@
 # spider_mcp
 
-> **Status:** 2.54 is the final feature version. Security fixes still ship as 2.54.x releases. The [Spider README](https://github.com/spider-rs/spider#readme) has the details.
-
 MCP (Model Context Protocol) server that exposes the [Spider](https://github.com/spider-rs/spider) web crawler as tools an AI assistant can call.
 
 ## Tools
@@ -45,6 +43,23 @@ cargo install spider_mcp --no-default-features
 
 ## Usage
 
+### With Spider Cloud
+
+Set `SPIDER_API_KEY` to route all crawling through [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=spider-mcp) (managed proxies and hosted browsers):
+
+```json
+{
+  "mcpServers": {
+    "spider": {
+      "command": "spider-mcp",
+      "env": {
+        "SPIDER_API_KEY": "your-api-key"
+      }
+    }
+  }
+}
+```
+
 ### Claude Code
 
 Add to `~/.claude/settings.json`:
@@ -71,23 +86,6 @@ Add to `claude_desktop_config.json`:
     "spider": {
       "command": "spider-mcp",
       "args": []
-    }
-  }
-}
-```
-
-### With Spider Cloud
-
-Set `SPIDER_API_KEY` to route all crawling through [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=spider-mcp) (managed proxies and hosted browsers):
-
-```json
-{
-  "mcpServers": {
-    "spider": {
-      "command": "spider-mcp",
-      "env": {
-        "SPIDER_API_KEY": "your-api-key"
-      }
     }
   }
 }

@@ -1,7 +1,5 @@
 # Spider Agent
 
-> **Status:** 2.54 is the final feature version. Security fixes still ship as 2.54.x releases. The [Spider README](https://github.com/spider-rs/spider#readme) has the details.
-
 A concurrent-safe multimodal agent for web automation and research.
 
 ## Features

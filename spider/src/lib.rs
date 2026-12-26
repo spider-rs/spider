@@ -44,7 +44,48 @@
 //! [`crawl`]: website/struct.Website.html#method.crawl
 //! [`scrape`]: website/struct.Website.html#method.scrape
 //!
-//! # Examples
+//! # Crawl with Spider Cloud
+//!
+//! [Spider Cloud](https://spider.cloud) runs the proxies and browsers for you. Enable the
+//! `spider_cloud` feature and set your API key. This example returns each page as markdown:
+//!
+//! ```ignore
+//! use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, SpiderCloudReturnFormat};
+//! use spider::tokio;
+//! use spider::website::Website;
+//!
+//! #[tokio::main]
+//! async fn main() {
+//!     let config = SpiderCloudConfig::new("YOUR_API_KEY")
+//!         .with_mode(SpiderCloudMode::Smart)
+//!         .with_return_format(SpiderCloudReturnFormat::Markdown);
+//!
+//!     let mut website: Website = Website::new("https://example.com")
+//!         .with_limit(10)
+//!         .with_spider_cloud_config(config)
+//!         .build()
+//!         .unwrap();
+//!
+//!     let mut rx = website.subscribe(16);
+//!
+//!     tokio::spawn(async move {
+//!         while let Ok(page) = rx.recv().await {
+//!             let url = page.get_url();
+//!             let markdown = page.get_content();
+//!             let status = page.status_code;
+//!
+//!             println!("[{status}] {url}\n---\n{markdown}\n");
+//!         }
+//!     });
+//!
+//!     website.crawl().await;
+//!     website.unsubscribe();
+//! }
+//! ```
+//!
+//! # Crawl from your machine
+//!
+//! Local crawls need no API key.
 //!
 //! A simple crawl to index a website:
 //!
@@ -84,46 +125,6 @@
 //!     });
 //!
 //!     website.crawl().await;
-//! }
-//! ```
-//!
-//! ## Spider Cloud Integration
-//!
-//! Use [Spider Cloud](https://spider.cloud) for anti-bot bypass, proxy rotation, and high-throughput
-//! data collection. Enable the `spider_cloud` feature and set your API key.
-//! Set `return_format` to `"markdown"` for clean LLM-ready output:
-//!
-//! ```ignore
-//! use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, SpiderCloudReturnFormat};
-//! use spider::tokio;
-//! use spider::website::Website;
-//!
-//! #[tokio::main]
-//! async fn main() {
-//!     let config = SpiderCloudConfig::new("YOUR_API_KEY")
-//!         .with_mode(SpiderCloudMode::Smart)
-//!         .with_return_format(SpiderCloudReturnFormat::Markdown);
-//!
-//!     let mut website: Website = Website::new("https://example.com")
-//!         .with_limit(10)
-//!         .with_spider_cloud_config(config)
-//!         .build()
-//!         .unwrap();
-//!
-//!     let mut rx = website.subscribe(16);
-//!
-//!     tokio::spawn(async move {
-//!         while let Ok(page) = rx.recv().await {
-//!             let url = page.get_url();
-//!             let markdown = page.get_content();
-//!             let status = page.status_code;
-//!
-//!             println!("[{status}] {url}\n---\n{markdown}\n");
-//!         }
-//!     });
-//!
-//!     website.crawl().await;
-//!     website.unsubscribe();
 //! }
 //! ```
 //!
