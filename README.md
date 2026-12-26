@@ -4,7 +4,7 @@
 
 <h1 align="center">Spider</h1>
 
-<p align="center">A web crawler and scraper for Rust.</p>
+<p align="center">Crawl and scrape the web from Rust, on Spider Cloud or your own machine.</p>
 
 <p align="center">
   <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/v/spider.svg" alt="Crates.io version"></a>
@@ -14,17 +14,19 @@
 </p>
 
 <p align="center">
+  <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=nav">Spider Cloud</a> ·
   <a href="https://docs.rs/spider">Docs</a> ·
   <a href="https://github.com/spider-rs/spider/tree/main/examples">Examples</a> ·
-  <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=nav">Spider Cloud</a> ·
   <a href="https://discord.spider.cloud">Discord</a>
 </p>
 
-Spider crawls a site concurrently and hands you each page as it lands. It fetches over plain HTTP, and with the `chrome` feature it renders pages that need JavaScript in headless Chrome. On an Apple M1 Max it crawled 100,000 pages over loopback in 3.9 seconds. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the setup.
+Give Spider a URL and it crawls the site, handing you each page as it lands. With [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=intro), requests go out through Spider's proxies, with exits in 199+ countries, and Spider runs the browsers for pages that need them. You write Rust and get markdown back.
+
+You can also [run the crawler on your own machine](#run-it-locally), free and without an API key.
 
 ## Quickstart
 
-Spider Cloud runs the proxies and browsers, and the crate drives it from your Rust code. [Get an API key](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=cta), no card required, then add the crate:
+[**Get an API key**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=cta), no card required, then add the crate:
 
 ```sh
 cargo add spider --features spider_cloud
@@ -63,7 +65,7 @@ async fn main() {
 
 ## Run it locally
 
-Local crawls are free, MIT licensed and need no API key.
+Local crawls are free, MIT licensed and need no API key. The crate fetches over plain HTTP, and with the `chrome` feature it renders pages that need JavaScript in headless Chrome. On an Apple M1 Max it crawled 100,000 pages over loopback in 3.9 seconds. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the setup.
 
 ```sh
 cargo add spider
