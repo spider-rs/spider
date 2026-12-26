@@ -20,11 +20,50 @@
   <a href="https://discord.spider.cloud">Discord</a>
 </p>
 
-> **Status:** Spider 2.54 is the final feature version of the open source crate. It stays on GitHub and crates.io under the MIT license, and security fixes still ship as 2.54.x releases. New engine work now happens in the private code behind [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=status).
-
 Spider crawls a site concurrently and hands you each page as it lands. It fetches over plain HTTP, and with the `chrome` feature it renders pages that need JavaScript in headless Chrome. On an Apple M1 Max it crawled 100,000 pages over loopback in 3.9 seconds. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the setup.
 
 ## Quickstart
+
+Spider Cloud runs the proxies and browsers, and the crate drives it from your Rust code. [Get an API key](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=cta), no card required, then add the crate:
+
+```sh
+cargo add spider --features spider_cloud
+```
+
+```rust
+use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, SpiderCloudReturnFormat};
+use spider::{tokio, website::Website};
+
+#[tokio::main]
+async fn main() {
+    let cloud = SpiderCloudConfig::new("YOUR_API_KEY")
+        .with_mode(SpiderCloudMode::Smart)
+        .with_return_format(SpiderCloudReturnFormat::Markdown);
+
+    let mut website = Website::new("https://example.com")
+        .with_limit(10)
+        .with_spider_cloud_config(cloud)
+        .build()
+        .unwrap();
+    let mut rx = website.subscribe(0);
+
+    let printer = tokio::spawn(async move {
+        while let Ok(page) = rx.recv().await {
+            println!("{}\n{}", page.get_url(), page.get_content());
+        }
+    });
+
+    website.crawl().await;
+    website.unsubscribe();
+    let _ = printer.await;
+}
+```
+
+`Smart` mode sends each request through Spider's proxies. When that fetch fails, it hands the page to the scrape API, which can render it in a browser. Pages come back as markdown, ready for a model or a vector store.
+
+## Run it locally
+
+Local crawls are free, MIT licensed and need no API key.
 
 ```sh
 cargo add spider
@@ -51,32 +90,6 @@ async fn main() {
 ```
 
 Spider finds the links, fetches them concurrently and hands you each page the moment it lands. It stops when the site runs out or a limit you set is reached.
-
-## Scale it on Spider Cloud
-
-A crawl outgrows one machine when it needs proxies and a fleet of browsers. Spider Cloud runs both, and moving to it takes one feature flag and a config.
-
-```toml
-[dependencies]
-spider = { version = "2", features = ["spider_cloud"] }
-```
-
-```rust
-use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, SpiderCloudReturnFormat};
-
-let cloud = SpiderCloudConfig::new("YOUR_API_KEY")
-    .with_mode(SpiderCloudMode::Smart)
-    .with_return_format(SpiderCloudReturnFormat::Markdown);
-
-let mut website = Website::new("https://example.com")
-    .with_spider_cloud_config(cloud)
-    .build()
-    .unwrap();
-```
-
-`Smart` mode sends each request through Spider's proxies. When that fetch fails, it hands the page to the scrape API, which can render it in a browser. Pages come back as markdown, ready for a model or a vector store.
-
-[**Get an API key**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=cta) · No card required.
 
 ## What runs where
 
@@ -141,7 +154,7 @@ Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in 
 
 ## Contributing
 
-Bug reports and small fixes are welcome. The feature set is final, so new features belong in a fork. [`CONTRIBUTING.md`](https://github.com/spider-rs/spider/blob/main/CONTRIBUTING.md) covers setup and tests.
+Bug reports, fixes and new features are welcome. [`CONTRIBUTING.md`](https://github.com/spider-rs/spider/blob/main/CONTRIBUTING.md) covers setup and tests.
 
 ## License
 

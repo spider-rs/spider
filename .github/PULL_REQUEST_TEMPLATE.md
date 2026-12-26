@@ -10,4 +10,5 @@
 
 - [ ] `cargo test` passes
 - [ ] `cargo fmt` applied
-- [ ] This is a fix, not a new feature
+- [ ] New public APIs have doc comments
+- [ ] Feature-gated behind a flag (if adding optional functionality)

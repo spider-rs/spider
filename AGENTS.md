@@ -2,8 +2,6 @@
 
 A web crawler and scraper in Rust. Workspace: `spider`, `spider_cli`, `spider_agent`, `spider_agent_types`, `spider_agent_html`, `spider_utils`, `spider_worker`, `spider_mcp`.
 
-Status: 2.54 is the final feature version. Make bug and security fixes only, and do not add features. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
-
 ## Quick Reference
 
 ```

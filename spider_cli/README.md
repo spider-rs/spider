@@ -2,8 +2,6 @@
 
 ![crate version](https://img.shields.io/crates/v/spider_cli.svg)
 
-> **Status:** 2.54 is the final feature version. Security fixes still ship as 2.54.x releases. The [Spider README](https://github.com/spider-rs/spider#readme) has the details.
-
 A fast command-line spider (web crawler) for scraping websites.
 
 ## Dependencies
@@ -30,9 +28,20 @@ cargo install spider_cli
 cargo install -F smart spider_cli
 ```
 
-## Cli
+## Crawl with Spider Cloud
 
-Pick the runtime mode per crawl.
+[Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=spider-cli) runs the proxies and browsers for you. Sign in once, and the CLI stores your key and uses it for later crawls.
+
+```sh
+spider authenticate
+spider --url https://choosealicense.com --spider-cloud-mode smart crawl -o
+```
+
+You can also pass a key with `--spider-cloud-key` or the `SPIDER_CLOUD_API_KEY` environment variable.
+
+## Crawl from your machine
+
+Without a key, the CLI crawls from your own machine. Pick the runtime mode per crawl.
 
 ```sh
 # HTTP mode (default)
