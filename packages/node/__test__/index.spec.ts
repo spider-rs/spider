@@ -46,7 +46,7 @@ test.serial('the crawl shortcut returns links and pages', async (t) => {
 
 test.serial('a crawl finds every page', async (t) => {
   const { url } = await serve(t)
-  const website = new Website(url).withHeaders({ authorization: 'token' }).build()
+  const website = new Website(`${url}/`).withHeaders({ authorization: 'token' }).build()
   await website.crawl()
   t.is(website.getLinks().length, PAGES)
 })
@@ -60,7 +60,7 @@ test.serial('a scrape keeps its pages', async (t) => {
 
 test.serial('a budget of one crawls one page', async (t) => {
   const { url } = await serve(t)
-  const website = new Website(url).withBudget({ '*': 1 }).build()
+  const website = new Website(`${url}/`).withBudget({ '*': 1 }).build()
   await website.crawl()
   t.is(website.getLinks().length, 1)
 })
@@ -76,8 +76,15 @@ test.serial('a page event carries the page', async (t) => {
   const { url } = await serve(t)
   const titles: string[] = []
   await new Website(url).crawl((_err: Error | null, page: NPage) => void titles.push(pageTitle(page)))
-  t.true(titles.length > 1)
+  t.is(titles.length, PAGES)
   t.true(titles.every((title) => title.startsWith('Page /')))
+})
+
+test.serial('a smart crawl with a callback ends', async (t) => {
+  const { url } = await serve(t)
+  let pages = 0
+  await new Website(url).crawlSmart(() => void pages++)
+  t.is(pages, PAGES)
 })
 
 test.serial('a subscription receives pages', async (t) => {

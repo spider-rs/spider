@@ -21,22 +21,22 @@ pub fn pyobj_to_json_value(obj: &Bound<PyAny>) -> PyResult<JsonValue> {
         "Float value out of range",
       ))
     }
-  } else if let Ok(val) = obj.extract::<&str>() {
-    Ok(JsonValue::String(val.to_string()))
+  } else if let Ok(val) = obj.extract::<String>() {
+    Ok(JsonValue::String(val))
   } else if let Ok(list) = obj.downcast::<PyList>() {
     let mut vec = Vec::new();
 
-    while let Ok(item) = list.try_iter() {
-      vec.push(pyobj_to_json_value(&item)?);
+    for item in list.try_iter()? {
+      vec.push(pyobj_to_json_value(&item?)?);
     }
 
     Ok(JsonValue::Array(vec))
   } else if let Ok(dict) = obj.downcast::<PyDict>() {
     let mut map = serde_json::Map::new();
     for (k, v) in dict.iter() {
-      let key: &str = k.extract()?;
+      let key: String = k.extract()?;
       let value = pyobj_to_json_value(&v)?;
-      map.insert(key.to_string(), value);
+      map.insert(key, value);
     }
     Ok(JsonValue::Object(map))
   } else {
@@ -51,9 +51,9 @@ pub fn pydict_to_json_value(py_dict: &Bound<pyo3::types::PyDict>) -> PyResult<Js
   let mut map = serde_json::Map::new();
 
   for (k, v) in py_dict.iter() {
-    let key: &str = k.extract()?;
+    let key: String = k.extract()?;
     let value: JsonValue = pyobj_to_json_value(&v)?;
-    map.insert(key.to_string(), value);
+    map.insert(key, value);
   }
 
   Ok(serde_json::Value::Object(map))

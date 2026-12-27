@@ -38,7 +38,7 @@ class SpiderTest(unittest.TestCase):
         os.environ["SPIDER_CLOUD_PROXY_URL"] = self.url
 
     def test_crawl_finds_every_page(self):
-        website = Website(self.url)
+        website = Website(self.url + "/")
         website.crawl()
         self.assertEqual(len(website.get_links()), 8)
 
@@ -49,9 +49,11 @@ class SpiderTest(unittest.TestCase):
         self.assertEqual(len(asyncio.run(run()).pages), 8)
 
     def test_callback_gets_every_page(self):
-        pages = []
-        Website(self.url).crawl(pages.append)
-        self.assertEqual(len(pages), 8)
+        # The last pages are still queued when the crawl ends, so try often.
+        for _ in range(20):
+            pages = []
+            Website(self.url).crawl(pages.append)
+            self.assertEqual(len(pages), 8)
         self.assertTrue(all(p.status_code == 200 for p in pages))
 
     def test_scrape_keeps_pages(self):

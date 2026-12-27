@@ -3,6 +3,10 @@ use crate::{NPage, BUFFER};
 use indexmap::IndexMap;
 use napi::{bindgen_prelude::Object, tokio::task::JoinHandle};
 use napi::{Env, JsUnknown};
+use spider::tokio::sync::broadcast::{
+  Receiver,
+  error::{RecvError, TryRecvError},
+};
 use spider::compact_str::CompactString;
 use spider::configuration::{SpiderCloudConfig, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
 use spider::{configuration::RedirectPolicy, utils::shutdown};
@@ -20,6 +24,37 @@ pub struct SpiderCloudOptions {
   /// What each page's content holds. The default is `raw`, the page's HTML.
   #[napi(ts_type = "'raw' | 'markdown' | 'commonmark' | 'text'")]
   pub return_format: Option<String>,
+}
+
+/// Run a crawl and hand over each page as it arrives. Returns once the crawl
+/// is done and every page it sent was handed over.
+async fn deliver(
+  crawl: impl std::future::Future<Output = ()>,
+  mut pages: Receiver<spider::page::Page>,
+  mut on_page: impl FnMut(spider::page::Page),
+) {
+  spider::tokio::pin!(crawl);
+
+  loop {
+    spider::tokio::select! {
+      biased;
+      result = pages.recv() => match result {
+        Ok(page) => on_page(page),
+        Err(RecvError::Lagged(_)) => continue,
+        // No sender is left, so only the crawl itself remains.
+        Err(RecvError::Closed) => return crawl.await,
+      },
+      _ = &mut crawl => break,
+    }
+  }
+
+  loop {
+    match pages.try_recv() {
+      Ok(page) => on_page(page),
+      Err(TryRecvError::Lagged(_)) => continue,
+      Err(_) => return,
+    }
+  }
 }
 
 /// Fail when Spider Cloud refused the crawl.
@@ -304,29 +339,23 @@ impl Website {
           self.crawl_handles.insert(crawl_id, crawl_handle);
           self.subscription_handles.insert(id, handle);
         } else {
-          let mut rx2 = self.inner.subscribe(*BUFFER / 2);
+          let rx2 = self.inner.subscribe(*BUFFER / 2);
 
-          let handle = spider::tokio::spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              callback.call(
-                Ok(NPage::new(&res, raw_content)),
-                napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-              );
+          let crawl = async {
+            if headless {
+              self.inner.crawl().await;
+            } else {
+              self.inner.crawl_raw().await;
             }
-          });
-
-          if headless {
-            self.inner.crawl().await;
-          } else {
-            self.inner.crawl_raw().await;
-          }
-
-          let id = match self.subscription_handles.last() {
-            Some(handle) => handle.0 + 1,
-            _ => 0,
           };
 
-          self.subscription_handles.insert(id, handle);
+          deliver(crawl, rx2, |res| {
+            callback.call(
+              Ok(NPage::new(&res, raw_content)),
+              napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
+            );
+          })
+          .await;
         }
       }
       _ => {
@@ -410,19 +439,19 @@ impl Website {
           self.crawl_handles.insert(crawl_id, crawl_handle);
           self.subscription_handles.insert(id, handle);
         } else {
-          let mut rx2 = self.inner.subscribe(*BUFFER / 2);
+          let rx2 = self.inner.subscribe(*BUFFER / 2);
 
-          let handle = spider::tokio::spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              callback.call(
-                Ok(NPage::new(&res, raw_content)),
-                napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-              );
-            }
-          });
+          let crawl = async {
+            self.inner.crawl_smart().await;
+          };
 
-          self.inner.crawl_smart().await;
-          let _ = handle.await;
+          deliver(crawl, rx2, |res| {
+            callback.call(
+              Ok(NPage::new(&res, raw_content)),
+              napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
+            );
+          })
+          .await;
         }
       }
       _ => {
@@ -503,24 +532,23 @@ impl Website {
           self.crawl_handles.insert(crawl_id, crawl_handle);
           self.subscription_handles.insert(id, handle);
         } else {
-          let mut rx2 = self.inner.subscribe(*BUFFER / 2);
+          let rx2 = self.inner.subscribe(*BUFFER / 2);
 
-          let handle = spider::tokio::spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              callback.call(
-                Ok(NPage::new(&res, raw_content)),
-                napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-              );
+          let crawl = async {
+            if headless {
+              self.inner.scrape().await;
+            } else {
+              self.inner.scrape_raw().await;
             }
-          });
+          };
 
-          if headless {
-            self.inner.scrape().await;
-          } else {
-            self.inner.scrape_raw().await;
-          }
-
-          let _ = handle.await;
+          deliver(crawl, rx2, |res| {
+            callback.call(
+              Ok(NPage::new(&res, raw_content)),
+              napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
+            );
+          })
+          .await;
         }
       }
       _ => {

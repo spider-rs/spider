@@ -5,10 +5,43 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use spider::compact_str::CompactString;
 use spider::configuration::{SpiderCloudConfig, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
-use spider::tokio::select;
+use spider::tokio::sync::broadcast::Receiver;
+use spider::tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use spider::tokio::task::JoinHandle;
 use spider::utils::shutdown;
+use std::future::Future;
 use std::time::Duration;
+
+/// Run a crawl and hand over each page as it arrives. Returns once the crawl
+/// is done and every page it sent was handed over.
+async fn deliver(
+  crawl: impl Future<Output = ()>,
+  mut pages: Receiver<spider::page::Page>,
+  mut on_page: impl FnMut(spider::page::Page),
+) {
+  spider::tokio::pin!(crawl);
+
+  loop {
+    spider::tokio::select! {
+      biased;
+      result = pages.recv() => match result {
+        Ok(page) => on_page(page),
+        Err(RecvError::Lagged(_)) => continue,
+        // No sender is left, so only the crawl itself remains.
+        Err(RecvError::Closed) => return crawl.await,
+      },
+      _ = &mut crawl => break,
+    }
+  }
+
+  loop {
+    match pages.try_recv() {
+      Ok(page) => on_page(page),
+      Err(TryRecvError::Lagged(_)) => continue,
+      Err(_) => return,
+    }
+  }
+}
 
 /// Raise when Spider Cloud refused the crawl.
 fn cloud_result(website: &spider::website::Website) -> PyResult<()> {
@@ -199,19 +232,12 @@ impl Website {
           slf.crawl_handles.insert(crawl_id, crawl_handle);
           slf.subscription_handles.insert(id, handle);
         } else {
-          let mut rx2 = slf.inner.subscribe(*BUFFER / 2);
+          let rx2 = slf.inner.subscribe(*BUFFER / 2);
 
           let py: Python<'_> = slf.py();
           let rt = pyo3_async_runtimes::tokio::get_runtime();
 
-          let f1 = async {
-            while let Ok(res) = rx2.recv().await {
-              let page = new_page(&res, raw_content);
-              let _ = callback.call(py, (page,), None);
-            }
-          };
-
-          let f2 = async {
+          let crawl = async {
             if headless {
               slf.inner.crawl().await;
             } else {
@@ -219,16 +245,9 @@ impl Website {
             }
           };
 
-          rt.block_on(async move {
-            select! {
-              _ = f1 => {
-                  // println!("Sync receiver droped");
-              }
-              _ = f2 => {
-                  // println!("operation completed");
-              }
-            }
-          });
+          rt.block_on(deliver(crawl, rx2, |res| {
+            let _ = callback.call(py, (new_page(&res, raw_content),), None);
+          }));
         }
       }
       _ => {
@@ -317,32 +336,18 @@ impl Website {
           slf.crawl_handles.insert(crawl_id, crawl_handle);
           slf.subscription_handles.insert(id, handle);
         } else {
-          let mut rx2 = slf.inner.subscribe(*BUFFER / 2);
+          let rx2 = slf.inner.subscribe(*BUFFER / 2);
 
           let py: Python<'_> = slf.py();
           let rt = pyo3_async_runtimes::tokio::get_runtime();
 
-          let f1 = async {
-            while let Ok(res) = rx2.recv().await {
-              let page = new_page(&res, raw_content);
-              let _ = callback.call(py, (page,), None);
-            }
-          };
-
-          let f2 = async {
+          let crawl = async {
             slf.inner.crawl_smart().await;
           };
 
-          rt.block_on(async move {
-            select! {
-              _ = f1 => {
-                  // println!("Sync receiver droped");
-              }
-              _ = f2 => {
-                  // println!("operation completed");
-              }
-            }
-          });
+          rt.block_on(deliver(crawl, rx2, |res| {
+            let _ = callback.call(py, (new_page(&res, raw_content),), None);
+          }));
         }
       }
       _ => {
@@ -430,19 +435,12 @@ impl Website {
           slf.crawl_handles.insert(crawl_id, crawl_handle);
           slf.subscription_handles.insert(id, handle);
         } else {
-          let mut rx2 = slf.inner.subscribe(*BUFFER / 2);
+          let rx2 = slf.inner.subscribe(*BUFFER / 2);
 
           let py: Python<'_> = slf.py();
           let rt = pyo3_async_runtimes::tokio::get_runtime();
 
-          let f1 = async {
-            while let Ok(res) = rx2.recv().await {
-              let page = new_page(&res, raw_content);
-              let _ = callback.call(py, (page,), None);
-            }
-          };
-
-          let f2 = async {
+          let crawl = async {
             if headless {
               slf.inner.scrape().await;
             } else {
@@ -450,16 +448,9 @@ impl Website {
             }
           };
 
-          rt.block_on(async move {
-            select! {
-              _ = f1 => {
-                  // println!("Sync receiver droped");
-              }
-              _ = f2 => {
-                  // println!("operation completed");
-              }
-            }
-          });
+          rt.block_on(deliver(crawl, rx2, |res| {
+            let _ = callback.call(py, (new_page(&res, raw_content),), None);
+          }));
         }
       }
       _ => {

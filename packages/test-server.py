@@ -7,6 +7,7 @@ full URL are proxied ones. `GET /_seen` returns what was received.
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 LINKS = {"/": ["/about", "/blog", "/books", "/resume", "/blocked"], "/blog": ["/blog/1", "/blog/2"]}
 seen = []
@@ -15,6 +16,10 @@ seen = []
 def page(path):
     links = "".join(f'<a href="{link}">{link}</a>' for link in LINKS.get(path, []))
     return f"<html><head><title>Page {path}</title></head><body><h1>Page {path}</h1><p>{'text ' * 20}</p>{links}</body></html>"
+
+
+def path_of(url):
+    return urlsplit(url).path or "/"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -32,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/_seen":
             return self.reply(200, "application/json", json.dumps(seen))
         proxied = self.path.startswith("http://")
-        path = "/" + self.path.split("/", 3)[3] if proxied else self.path
+        path = path_of(self.path)
         seen.append({"kind": "proxy" if proxied else "site", "path": path})
         if proxied and path == "/blocked":
             return self.reply(403, "text/html", "<html><body>denied</body></html>")
@@ -40,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        path = "/" + body["url"].split("/", 3)[3]
+        path = path_of(body["url"])
         seen.append({"kind": "api", "path": path, "route": self.path})
         if self.headers["authorization"] != "Bearer good-key":
             return self.reply(401, "application/json", '{"error": "bad key"}')

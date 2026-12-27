@@ -22,6 +22,15 @@ export interface NPage {
 export declare function pageTitle(page: NPage): string
 /** crawl a website using HTTP gathering all links and html. */
 export declare function crawl(url: string, rawContent?: boolean | undefined | null): Promise<NWebsite>
+/** Settings for a Spider Cloud crawl. All of them are optional. */
+export interface SpiderCloudOptions {
+  /** Your API key. Read from SPIDER_CLOUD_API_KEY when it is not set. */
+  apiKey?: string
+  /** How pages are fetched. The default is `smart`. */
+  mode?: 'smart' | 'api' | 'proxy' | 'fallback'
+  /** What each page's content holds. The default is `raw`, the page's HTML. */
+  returnFormat?: 'raw' | 'markdown' | 'commonmark' | 'text'
+}
 /** website main data from rust to node. */
 export declare class NWebsite {
   /** all of the website links. */
@@ -71,22 +80,11 @@ export declare class Website {
   /** stop a crawl */
   stop(id?: number | undefined | null): Promise<boolean>
   /** crawl a website */
-  crawl(
-    onPageEvent?: (err: Error | null, arg: NPage) => any | undefined | null,
-    background?: boolean | undefined | null,
-    headless?: boolean | undefined | null,
-  ): Promise<void>
+  crawl(onPageEvent?: (err: Error | null, arg: NPage) => any | undefined | null, background?: boolean | undefined | null, headless?: boolean | undefined | null): Promise<void>
   /** Start to crawl website with async concurrency smart. Use HTTP first and JavaScript Rendering as needed. */
-  crawlSmart(
-    onPageEvent?: (err: Error | null, arg: NPage) => any | undefined | null,
-    background?: boolean | undefined | null,
-  ): Promise<void>
+  crawlSmart(onPageEvent?: (err: Error | null, arg: NPage) => any | undefined | null, background?: boolean | undefined | null): Promise<void>
   /** scrape a website */
-  scrape(
-    onPageEvent?: (err: Error | null, arg: NPage) => any | undefined | null,
-    background?: boolean | undefined | null,
-    headless?: boolean | undefined | null,
-  ): Promise<void>
+  scrape(onPageEvent?: (err: Error | null, arg: NPage) => any | undefined | null, background?: boolean | undefined | null, headless?: boolean | undefined | null): Promise<void>
   /** run a cron job */
   runCron(onPageEvent?: (err: Error | null, arg: NPage) => any | undefined | null): Promise<Cron>
   /** get all the links of a website */
@@ -140,51 +138,57 @@ export declare class Website {
   /** Wait for a delay. Should only be used for testing. This method does nothing if the `chrome` feature is not enabled. */
   withWaitForDelay(seconds?: number | undefined | null, nanos?: number | undefined | null): this
   /** Wait for a CSS query selector. This method does nothing if the `chrome` feature is not enabled. */
-  withWaitForSelector(
-    selector?: string | undefined | null,
-    seconds?: number | undefined | null,
-    nanos?: number | undefined | null,
-  ): this
+  withWaitForSelector(selector?: string | undefined | null, seconds?: number | undefined | null, nanos?: number | undefined | null): this
   /** Wait for idle network request. This method does nothing if the `chrome` feature is not enabled. */
   withWaitForIdleNetwork(seconds?: number | undefined | null, nanos?: number | undefined | null): this
   /** Setup cron jobs to run */
   withCron(cronStr: string, cronType?: string | undefined | null): this
   /** Use OpenAI to generate dynamic javascript snippets. Make sure to set the `OPENAI_API_KEY` env variable. */
   withOpenai(openaiConfigs?: object | undefined | null): this
+  /**
+   * Run the crawl through Spider Cloud. The key is read from the
+   * SPIDER_CLOUD_API_KEY environment variable when it is not passed.
+   */
+  withSpiderCloud(options?: SpiderCloudOptions | undefined | null): this
+  /**
+   * Why Spider Cloud refused the last crawl, or null. A crawl that is not in
+   * the background rejects with this.
+   */
+  get spiderCloudError(): string | null
   /** Take screenshots of web pages using chrome. */
   withScreenshot(screenshotConfigs?: {
-    /** The screenshot params. */
-    params: {
-      /** Chrome DevTools Protocol screenshot options. */
-      cdp_params: {
-        /** Image compression format (defaults to png). */
-        format: 'jpeg' | 'png' | 'webp'
-        /** Compression quality from range [0..100] (jpeg only). */
-        quality: number
-        /** Capture the screenshot of a given region only. */
-        clip: {
-          x: number
-          y: number
-          height: number
-          width: number
-          scale: number
-        }
-        /** Capture the screenshot from the surface, rather than the view. Defaults to true.*/
-        from_surface: boolean
-        /** Capture the screenshot beyond the viewport. Defaults to false. */
-        capture_beyond_viewport: boolean
-      }
-      /** Take full page screenshot */
-      full_page: boolean
-      /** Make the background transparent (png only). */
-      omit_background: boolean
-    }
-    /** Return the bytes of the screenshot on the Page. */
-    bytes: boolean
-    /** Store the screenshot to disk. This can be used with output_dir. If disabled will not store the file to the output directory. */
-    save: boolean
-    /** The output directory to store the file. Parent folders may be created inside the directory. */
-    output_dir: string | null
+  /** The screenshot params. */
+  params: {
+  /** Chrome DevTools Protocol screenshot options. */
+  cdp_params: {
+  /** Image compression format (defaults to png). */
+  format: 'jpeg' | 'png' | 'webp'
+  /** Compression quality from range [0..100] (jpeg only). */
+  quality: number
+  /** Capture the screenshot of a given region only. */
+  clip: {
+  x: number
+  y: number
+  height: number
+  width: number
+  scale: number
+  }
+  /** Capture the screenshot from the surface, rather than the view. Defaults to true.*/
+  from_surface: boolean
+  /** Capture the screenshot beyond the viewport. Defaults to false. */
+  capture_beyond_viewport: boolean
+  }
+  /** Take full page screenshot */
+  full_page: boolean
+  /** Make the background transparent (png only). */
+  omit_background: boolean
+  }
+  /** Return the bytes of the screenshot on the Page. */
+  bytes: boolean
+  /** Store the screenshot to disk. This can be used with output_dir. If disabled will not store the file to the output directory. */
+  save: boolean
+  /** The output directory to store the file. Parent folders may be created inside the directory. */
+  output_dir: string | null
   }): this
   /** Delay between request as ms. */
   withDelay(delay: number): this
