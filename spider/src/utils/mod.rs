@@ -7541,12 +7541,34 @@ pub async fn fetch_page_html_raw_only_html(target_url: &str, client: &Client) ->
 /// Route selection via [`SpiderCloudConfig::fallback_route`]:
 /// - `Smart` → `POST /scrape` with `stealth: true`
 /// - `Api` / `Fallback` / `Proxy` → `POST /crawl` (with `limit: 1`)
-#[cfg(feature = "spider_cloud")]
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
 pub async fn fetch_page_html_spider_cloud(
     target_url: &str,
     config: &crate::configuration::SpiderCloudConfig,
     client: &Client,
 ) -> PageResponse {
+    match request_spider_cloud(target_url, config, client).await {
+        Ok(res) => res,
+        Err(err) => {
+            log::warn!("{target_url}: {err}");
+            PageResponse {
+                status_code: StatusCode::from_u16(err.status).unwrap_or(StatusCode::BAD_GATEWAY),
+                ..Default::default()
+            }
+        }
+    }
+}
+
+/// Fetch a single page via the spider.cloud REST API. An error means the API
+/// itself refused or failed, never that the page answered with an error.
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+pub(crate) async fn request_spider_cloud(
+    target_url: &str,
+    config: &crate::configuration::SpiderCloudConfig,
+    client: &Client,
+) -> Result<PageResponse, crate::features::spider_cloud::SpiderCloudError> {
+    use crate::features::spider_cloud::SpiderCloudError;
+
     let route = config.fallback_route();
 
     let multi = config.has_multiple_formats();
@@ -7600,10 +7622,10 @@ pub async fn fetch_page_html_spider_cloud(
         .body(match serde_json::to_vec(&body) {
             Ok(payload) => payload,
             Err(_) => {
-                return PageResponse {
-                    status_code: StatusCode::BAD_REQUEST,
-                    ..Default::default()
-                };
+                return Err(SpiderCloudError {
+                    status: 400,
+                    message: "the request could not be encoded".into(),
+                });
             }
         })
         .send()
@@ -7613,6 +7635,9 @@ pub async fn fetch_page_html_spider_cloud(
         Ok(resp) => {
             let status = resp.status();
             match resp.bytes().await {
+                Ok(bytes) if !status.is_success() => {
+                    Err(SpiderCloudError::from_body(status.as_u16(), &bytes))
+                }
                 Ok(bytes) => {
                     // spider.cloud returns: [{"content","costs","duration_elapsed_ms","error","metadata","status","url"}]
                     if let Ok(arr) = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes) {
@@ -7669,34 +7694,32 @@ pub async fn fetch_page_html_spider_cloud(
                                 (s, None)
                             };
 
-                            return PageResponse {
+                            return Ok(PageResponse {
                                 content: Some(primary_content.into_bytes()),
                                 content_map,
                                 status_code: StatusCode::from_u16(item_status)
                                     .unwrap_or(StatusCode::OK),
                                 final_url,
                                 ..Default::default()
-                            };
+                            });
                         }
                     }
 
-                    // Fallback: treat entire body as content
-                    PageResponse {
-                        content: Some(bytes.to_vec()),
-                        status_code: status,
-                        ..Default::default()
-                    }
+                    Err(SpiderCloudError {
+                        status: 502,
+                        message: "the response held no page".into(),
+                    })
                 }
-                Err(_) => PageResponse {
-                    status_code: status,
-                    ..Default::default()
-                },
+                Err(err) => Err(SpiderCloudError {
+                    status: 0,
+                    message: err.to_string(),
+                }),
             }
         }
-        Err(_) => PageResponse {
-            status_code: StatusCode::BAD_GATEWAY,
-            ..Default::default()
-        },
+        Err(err) => Err(SpiderCloudError {
+            status: 0,
+            message: err.to_string(),
+        }),
     }
 }
 
@@ -7706,7 +7729,7 @@ pub async fn fetch_page_html_spider_cloud(
 /// intelligently detect when to retry via the spider.cloud API — checking status
 /// codes, bot protection markers, CAPTCHA challenges, and empty responses.
 /// The fallback route (`/crawl`, or `/scrape` with stealth) is chosen by [`SpiderCloudConfig::fallback_route`].
-#[cfg(feature = "spider_cloud")]
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
 pub async fn fetch_page_html_with_fallback(
     target_url: &str,
     client: &Client,
@@ -7728,6 +7751,16 @@ pub async fn fetch_page_html_with_fallback(
     } else {
         resp
     }
+}
+
+/// Fetch a page with `client` alone, with no watchdog and no engine.
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+pub(crate) async fn fetch_page_html_raw_only(
+    target_url: &str,
+    client: &Client,
+    only_html: bool,
+) -> PageResponse {
+    fetch_page_html_raw_base(target_url, client, only_html, None, None, None).await
 }
 
 /// Perform a network request to a resource extracting all content as text.

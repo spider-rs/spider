@@ -3148,8 +3148,8 @@ pub enum SpiderCloudMode {
     /// Use the spider.cloud `POST /crawl` API (with `limit: 1`) for each page.
     /// Best for simple scraping needs.
     Api,
-    /// Direct fetch first; fall back to spider.cloud API on
-    /// 403 / 429 / 503 or connection errors.
+    /// Proxy first; fall back to the spider.cloud `/crawl` API on
+    /// 403 / 429 / 5xx or connection errors.
     Fallback,
     /// Intelligent mode: proxy by default, automatically falls back to
     /// `/scrape` with `stealth: true` when it detects bot protection (403, 429, 503, CAPTCHA
@@ -3214,6 +3214,46 @@ impl From<&str> for SpiderCloudReturnFormat {
         }
     }
 }
+
+/// Why a [`SpiderCloudConfig`] could not be created.
+#[cfg(feature = "spider_cloud")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SpiderCloudConfigError {
+    /// No key was passed and none is set in the environment.
+    MissingApiKey,
+    /// The mode is not one of the known names.
+    UnknownMode(String),
+    /// The return format is not one of the known names.
+    UnknownReturnFormat(String),
+    /// `Proxy` mode returns pages as the site sent them.
+    ProxyReturnFormat,
+}
+
+#[cfg(feature = "spider_cloud")]
+impl std::fmt::Display for SpiderCloudConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingApiKey => f.write_str(
+                "no Spider Cloud API key: pass one or set SPIDER_CLOUD_API_KEY. Get a key at https://spider.cloud",
+            ),
+            Self::UnknownMode(mode) => write!(
+                f,
+                "unknown Spider Cloud mode {mode:?}: use smart, api, proxy or fallback"
+            ),
+            Self::UnknownReturnFormat(format) => write!(
+                f,
+                "unknown return format {format:?}: use raw, markdown, commonmark or text"
+            ),
+            Self::ProxyReturnFormat => {
+                f.write_str("proxy mode returns raw pages: use smart mode for other formats")
+            }
+        }
+    }
+}
+
+#[cfg(feature = "spider_cloud")]
+impl std::error::Error for SpiderCloudConfigError {}
 
 /// Configuration for spider.cloud integration.
 ///
@@ -3282,6 +3322,74 @@ impl SpiderCloudConfig {
             api_key: api_key.into(),
             ..Default::default()
         }
+    }
+
+    /// Create a `Smart` config with the key from the environment:
+    /// `SPIDER_CLOUD_API_KEY`, then `SPIDER_API_KEY`.
+    ///
+    /// ```no_run
+    /// use spider::configuration::SpiderCloudConfig;
+    /// use spider::website::Website;
+    ///
+    /// let mut website = Website::new("https://example.com");
+    /// website.with_spider_cloud_config(SpiderCloudConfig::from_env().unwrap());
+    /// ```
+    pub fn from_env() -> Result<Self, SpiderCloudConfigError> {
+        Self::from_options(None, None, None)
+    }
+
+    /// Create a config from plain strings, as the Python and Node.js packages
+    /// do. Without a key it reads the environment like [`Self::from_env`].
+    /// The mode defaults to `smart` and the return format to `raw`.
+    ///
+    /// `SPIDER_CLOUD_API_URL` and `SPIDER_CLOUD_PROXY_URL` replace the default
+    /// addresses, for a gateway of your own or an offline test.
+    pub fn from_options(
+        api_key: Option<&str>,
+        mode: Option<&str>,
+        return_format: Option<&str>,
+    ) -> Result<Self, SpiderCloudConfigError> {
+        let env = |name: &str| {
+            std::env::var(name)
+                .ok()
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let api_key = match api_key {
+            Some(key) => Some(key.trim().to_string()),
+            None => env("SPIDER_CLOUD_API_KEY").or_else(|| env("SPIDER_API_KEY")),
+        }
+        .filter(|key| !is_placeholder_api_key(key))
+        .ok_or(SpiderCloudConfigError::MissingApiKey)?;
+
+        let mode = match mode.unwrap_or("smart") {
+            "smart" => SpiderCloudMode::Smart,
+            "api" => SpiderCloudMode::Api,
+            "proxy" => SpiderCloudMode::Proxy,
+            "fallback" => SpiderCloudMode::Fallback,
+            other => return Err(SpiderCloudConfigError::UnknownMode(other.into())),
+        };
+        let return_format = match return_format.unwrap_or("raw") {
+            "raw" => SpiderCloudReturnFormat::Raw,
+            "markdown" => SpiderCloudReturnFormat::Markdown,
+            "commonmark" => SpiderCloudReturnFormat::CommonMark,
+            "text" => SpiderCloudReturnFormat::Text,
+            other => return Err(SpiderCloudConfigError::UnknownReturnFormat(other.into())),
+        };
+        if mode == SpiderCloudMode::Proxy && return_format != SpiderCloudReturnFormat::Raw {
+            return Err(SpiderCloudConfigError::ProxyReturnFormat);
+        }
+
+        let mut config = Self::new(api_key)
+            .with_mode(mode)
+            .with_return_format(return_format);
+        if let Some(url) = env("SPIDER_CLOUD_API_URL") {
+            config = config.with_api_url(url);
+        }
+        if let Some(url) = env("SPIDER_CLOUD_PROXY_URL") {
+            config = config.with_proxy_url(url);
+        }
+        Ok(config)
     }
 
     /// Set the integration mode.
@@ -3438,7 +3546,8 @@ impl SpiderCloudConfig {
         }
     }
 
-    /// Whether this mode uses the proxy transport layer.
+    /// Whether this mode fetches pages through the proxy. In `Api` mode only
+    /// robots.txt and sitemap requests use it.
     pub fn uses_proxy(&self) -> bool {
         matches!(
             self.mode,

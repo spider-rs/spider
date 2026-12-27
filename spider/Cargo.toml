@@ -28,6 +28,7 @@ string_concat = "0.0.1"
 lazy_static = "1"
 ahash = { version = "0.8", default-features = false, features = ["std"] }
 arc-swap = "1"
+fast_html2md = { version = "0", optional = true }
 # `dashmap` is no longer optional — used by the v2.51.170 host DNS cache
 # (`HostDnsCache`) which lives behind `host_resolves_locally_cached` on the
 # default code path. Sharded internally (no user-facing locks) and several
@@ -212,7 +213,7 @@ name = "streaming_link_extraction"
 harness = false
 
 [features]
-default = ["basic", "io_uring", "tcp_fastopen", "splice", "numa", "zero_copy"]
+default = ["basic", "io_uring", "tcp_fastopen", "splice", "numa", "zero_copy", "spider_cloud"]
 __basic = [
     "sync",
     "cookies",
@@ -371,7 +372,7 @@ search_keenable = ["search"]
 search_spider_cloud = ["search", "serde"]
 
 # Spider Cloud integration - anti-bot, proxy, API modes
-spider_cloud = ["serde", "reqwest_json"]
+spider_cloud = ["serde", "reqwest_json", "dep:fast_html2md"]
 
 # Agent features - enables spider_agent with sub-features
 agent = ["dep:spider_agent"]

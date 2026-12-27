@@ -1452,6 +1452,13 @@ pub struct Website {
     /// [`crate::fetch_engine::HttpFetchEngine::should_fetch`]. Default `None`
     /// keeps every fetch site on spider's reqwest path.
     pub fetch_engine: Option<crate::fetch_engine::SharedHttpFetchEngine>,
+    /// Why Spider Cloud refused the last crawl. Shared by every clone.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    pub(crate) spider_cloud_error: crate::features::spider_cloud::SharedCloudError,
+    /// `fetch_engine` holds the Spider Cloud engine, not one the caller set.
+    /// Still true after a crawl that was dropped before it ended.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    spider_cloud_installed: bool,
     /// Optional per-request proxy routing strategy.
     ///
     /// When set together with [`crate::configuration::Configuration::proxies_by_kind`],
@@ -3725,7 +3732,9 @@ impl Website {
         // Spider Cloud proxy injection (modes that use proxy transport)
         #[cfg(feature = "spider_cloud")]
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
-            if sc.uses_proxy() {
+            // `Api` mode sends pages to the API. Its robots.txt and sitemap
+            // requests still leave through the proxy, never this machine.
+            {
                 match (
                     crate::client::Proxy::all(&sc.proxy_url),
                     reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
@@ -3733,8 +3742,6 @@ impl Website {
                     (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
                     _ => client,
                 }
-            } else {
-                client
             }
         } else {
             client
@@ -3806,7 +3813,9 @@ impl Website {
         // Spider Cloud proxy injection (modes that use proxy transport)
         #[cfg(feature = "spider_cloud")]
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
-            if sc.uses_proxy() {
+            // `Api` mode sends pages to the API. Its robots.txt and sitemap
+            // requests still leave through the proxy, never this machine.
+            {
                 match (
                     crate::client::Proxy::all(&sc.proxy_url),
                     reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
@@ -3814,8 +3823,6 @@ impl Website {
                     (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
                     _ => client,
                 }
-            } else {
-                client
             }
         } else {
             client
@@ -3937,7 +3944,9 @@ impl Website {
 
         #[cfg(feature = "spider_cloud")]
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
-            if sc.uses_proxy() {
+            // `Api` mode sends pages to the API. Its robots.txt and sitemap
+            // requests still leave through the proxy, never this machine.
+            {
                 match (
                     crate::client::Proxy::all(&sc.proxy_url),
                     reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
@@ -3945,8 +3954,6 @@ impl Website {
                     (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
                     _ => client,
                 }
-            } else {
-                client
             }
         } else {
             client
@@ -4006,7 +4013,9 @@ impl Website {
 
         #[cfg(feature = "spider_cloud")]
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
-            if sc.uses_proxy() {
+            // `Api` mode sends pages to the API. Its robots.txt and sitemap
+            // requests still leave through the proxy, never this machine.
+            {
                 match (
                     crate::client::Proxy::all(&sc.proxy_url),
                     reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
@@ -4014,8 +4023,6 @@ impl Website {
                     (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
                     _ => client,
                 }
-            } else {
-                client
             }
         } else {
             client
@@ -7954,6 +7961,10 @@ impl Website {
 
     /// Start to crawl website with async concurrency.
     pub async fn crawl(&mut self) {
+        #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+        if self.crawls_through_cloud() {
+            return Box::pin(self.crawl_raw()).await;
+        }
         #[cfg(feature = "balance")]
         let __spool_arc = self.ensure_spool_dir();
         let __body = async {
@@ -8244,6 +8255,10 @@ impl Website {
     #[cfg(all(not(feature = "decentralized"), feature = "smart"))]
     /// Start to crawl website with async concurrency smart. Use HTTP first and JavaScript Rendering as needed. This has no effect without the `smart` flag enabled.
     pub async fn crawl_smart(&mut self) {
+        #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+        if self.crawls_through_cloud() {
+            return Box::pin(self.crawl_raw()).await;
+        }
         #[cfg(feature = "balance")]
         let __spool_arc = self.ensure_spool_dir();
         let __body = async {
@@ -8287,6 +8302,61 @@ impl Website {
         self.crawl().await
     }
 
+    /// Whether Spider Cloud fetches the pages of this crawl. `Proxy` mode, a
+    /// Spider Browser connection and a caller's own fetcher keep their paths.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    fn crawls_through_cloud(&self) -> bool {
+        #[cfg(feature = "chrome")]
+        if self.configuration.spider_browser.is_some() {
+            return false;
+        }
+        self.remote_fetcher.is_none()
+            && (self.fetch_engine.is_none() || self.spider_cloud_installed)
+            && self
+                .configuration
+                .spider_cloud
+                .as_ref()
+                .is_some_and(|c| c.mode != crate::configuration::SpiderCloudMode::Proxy)
+    }
+
+    /// Install the Spider Cloud engine for one crawl. Returns whether it did.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    fn install_cloud_engine(&mut self, client: &Client) -> bool {
+        self.spider_cloud_error.store(None);
+        self.remove_cloud_engine();
+        if !self.crawls_through_cloud() {
+            return false;
+        }
+        let Some(config) = self.configuration.spider_cloud.as_deref() else {
+            return false;
+        };
+        let engine = crate::features::spider_cloud::SpiderCloudEngine::new(
+            config,
+            client.clone(),
+            self.spider_cloud_error.clone(),
+        );
+        self.fetch_engine = Some(std::sync::Arc::new(engine));
+        self.spider_cloud_installed = true;
+        true
+    }
+
+    /// Remove the Spider Cloud engine, and leave a caller's own in place.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    fn remove_cloud_engine(&mut self) {
+        if std::mem::take(&mut self.spider_cloud_installed) {
+            self.fetch_engine = None;
+        }
+    }
+
+    /// Why Spider Cloud refused the last crawl: a bad API key, or an account
+    /// with no credits left. The crawl fetches nothing more once this is set.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    pub fn get_spider_cloud_error(
+        &self,
+    ) -> Option<std::sync::Arc<crate::features::spider_cloud::SpiderCloudError>> {
+        self.spider_cloud_error.load_full()
+    }
+
     /// Start to crawl website with async concurrency using the base raw functionality. Useful when using the `chrome` feature and defaulting to the basic implementation.
     pub async fn crawl_raw(&mut self) {
         #[cfg(feature = "balance")]
@@ -8299,6 +8369,8 @@ impl Website {
                     return;
                 }
                 let (client, handle) = self.setup().await;
+                #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+                let cloud_installed = self.install_cloud_engine(&client);
                 let (handle, control_guard) = match handle {
                     Some(h) => (Some(h.0), Some(ControlHandlerGuard::new(&h.1))),
                     _ => (None, None),
@@ -8314,6 +8386,10 @@ impl Website {
                     }),
                 )
                 .await;
+                #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+                if cloud_installed {
+                    self.remove_cloud_engine();
+                }
                 self.set_crawl_status();
                 drop(control_guard);
                 self.client.replace(client);
@@ -14740,6 +14816,10 @@ impl Website {
         &mut self,
         engine: F,
     ) -> &mut Self {
+        #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+        {
+            self.spider_cloud_installed = false;
+        }
         self.fetch_engine = Some(std::sync::Arc::new(engine));
         self
     }
@@ -14751,6 +14831,10 @@ impl Website {
         &mut self,
         engine: crate::fetch_engine::SharedHttpFetchEngine,
     ) -> &mut Self {
+        #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+        {
+            self.spider_cloud_installed = false;
+        }
         self.fetch_engine = Some(engine);
         self
     }

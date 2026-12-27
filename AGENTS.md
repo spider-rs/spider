@@ -65,7 +65,7 @@ Spider Cloud offloads crawling to managed infrastructure that supplies the proxi
 |------|-------------|-------------|
 | **Proxy** (default) | Routes HTTP through `proxy.spider.cloud` | General crawling, transparent |
 | **Api** | `POST /crawl` per page | Need API-level control |
-| **Fallback** | Direct fetch first, cloud on 403/429/503 | Cost-conscious, mostly unprotected sites |
+| **Fallback** | Proxy first, `POST /crawl` on 403, 429 and 5xx | Mostly unprotected sites |
 | **Smart** | Proxy default, auto-fallback to `/scrape` with `stealth: true` on bot detection | **Production recommended** |
 
 ### Configuration
