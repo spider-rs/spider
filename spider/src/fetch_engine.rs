@@ -231,6 +231,11 @@ pub trait HttpFetchEngine: Send + Sync + 'static {
     fn should_fetch(&self, _url: &str) -> bool {
         true
     }
+
+    /// Called once per page the engine served, after spider extracted its
+    /// links and before subscribers see it. Change the page's content here
+    /// when links must still come from the original HTML. Default: no change.
+    async fn finish_page(&self, _page: &mut crate::page::Page) {}
 }
 
 /// Whether an engine that follows redirects itself should stop at the hop
