@@ -67,7 +67,10 @@ moka = { version = "0.12", features = ["future"], optional = true }
 fastrand = { version = "2", optional = true }
 hickory-resolver = { version = "0.26", optional = true, default-features = false, features = ["tokio", "system-config"] }
 http-cache-semantics = { version = "3", optional = true }
-http-cache = { version = "1.0.0-alpha.5", optional = true, default-features = false, features = ["url-standard"] }
+http-cache = { version = "=1.0.0-alpha.7", optional = true, default-features = false, features = ["url-standard"] }
+# Not used directly. It holds `http-global-cache` on alpha.7, as `chromey`
+# does: from alpha.8 that crate needs a feature it does not turn on.
+http-cache-pin = { package = "http-cache-reqwest", version = "=1.0.0-alpha.7", optional = true, default-features = false }
 http-global-cache = { version = "0.2.0", optional = true, default-features = false, features = ["cache_request"] }
 http = { version = "1", optional = true }
 phf = "0.13"
@@ -276,7 +279,7 @@ full_resources = []
 socks = ["reqwest/socks"]
 reqwest_json = ["reqwest/json"]
 sitemap = ["dep:sitemap"]
-cache_request = ["dep:http-global-cache","dep:reqwest-middleware", "dep:http-cache-reqwest", "dep:http", "dep:http-cache"]
+cache_request = ["dep:http-global-cache","dep:reqwest-middleware", "dep:http-cache-reqwest", "dep:http-cache-pin", "dep:http", "dep:http-cache"]
 cache = ["cache_request", "http-global-cache/cache", "http-cache-reqwest/manager-cacache"]
 cache_mem = ["cache_request", "http-global-cache/cache_mem"]
 cache_openai = ["dep:moka"]

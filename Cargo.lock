@@ -9750,6 +9750,7 @@ dependencies = [
  "home",
  "http",
  "http-cache",
+ "http-cache-reqwest",
  "http-cache-semantics",
  "http-global-cache",
  "httpdate",

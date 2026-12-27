@@ -8,6 +8,7 @@
 4. fix(spider_cloud): with the `chrome` feature, those three modes no longer start a local Chrome.
 5. feat(spider_cloud): `SpiderCloudConfig::from_env()` reads the key from `SPIDER_CLOUD_API_KEY`, then `SPIDER_API_KEY`, and returns an error when neither is set. `from_options` takes the mode and return format as text.
 6. feat: `spider_cloud` is a default feature. It adds the Spider Cloud code and does nothing until you turn it on in code. A key in the environment is not enough.
+7. fix(cache): a new project that uses `cache`, `cache_mem` or another cache feature compiles again. `http-cache` and `http-cache-reqwest` stay on 1.0.0-alpha.7, because later versions move a part that Spider needs behind a feature.
 
 ## v2.54.12
 
