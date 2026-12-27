@@ -1,0 +1,79 @@
+{
+  "name": "@spider-rs/spider-rs",
+  "version": "2.55.0",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "napi": {
+    "name": "spider-rs",
+    "triples": {
+      "defaults": false,
+      "additional": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "i686-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ]
+    }
+  },
+  "license": "MIT",
+  "keywords": [
+    "spider",
+    "crawler",
+    "scraper",
+    "web-scraping",
+    "markdown",
+    "rust"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spider-rs/spider.git",
+    "directory": "packages/node"
+  },
+  "homepage": "https://spider.cloud/github",
+  "devDependencies": {
+    "@napi-rs/cli": "^2.18.4",
+    "@swc-node/register": "^1.10.9",
+    "@swc/core": "^1.7.0",
+    "@types/node": "^20.14.5",
+    "ava": "^6.1.3",
+    "typescript": "^5.4.5"
+  },
+  "ava": {
+    "require": [
+      "@swc-node/register"
+    ],
+    "extensions": [
+      "ts"
+    ],
+    "timeout": "5m",
+    "workerThreads": false,
+    "environmentVariables": {
+      "TS_NODE_PROJECT": "./tsconfig.json"
+    }
+  },
+  "engines": {
+    "node": ">= 18"
+  },
+  "scripts": {
+    "build": "napi build --platform --release",
+    "build:debug": "napi build --platform",
+    "test": "ava"
+  },
+  "description": "Crawl and scrape the web from Node.js, on your own machine or on Spider Cloud.",
+  "files": [
+    "index.js",
+    "index.d.ts"
+  ],
+  "optionalDependencies": {
+    "@spider-rs/spider-rs-darwin-arm64": "2.55.0",
+    "@spider-rs/spider-rs-darwin-x64": "2.55.0",
+    "@spider-rs/spider-rs-linux-arm64-gnu": "2.55.0",
+    "@spider-rs/spider-rs-linux-x64-gnu": "2.55.0",
+    "@spider-rs/spider-rs-win32-arm64-msvc": "2.55.0",
+    "@spider-rs/spider-rs-win32-ia32-msvc": "2.55.0",
+    "@spider-rs/spider-rs-win32-x64-msvc": "2.55.0"
+  }
+}

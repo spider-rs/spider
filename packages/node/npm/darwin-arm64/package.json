@@ -1,0 +1,23 @@
+{
+  "name": "@spider-rs/spider-rs-darwin-arm64",
+  "version": "2.55.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spider-rs/spider.git",
+    "directory": "packages/node/npm/darwin-arm64"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "main": "spider-rs.darwin-arm64.node",
+  "files": [
+    "spider-rs.darwin-arm64.node"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">= 10"
+  }
+}

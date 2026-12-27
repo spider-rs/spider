@@ -1,0 +1,26 @@
+{
+  "name": "@spider-rs/spider-rs-linux-arm64-gnu",
+  "version": "2.55.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spider-rs/spider.git",
+    "directory": "packages/node/npm/linux-arm64-gnu"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "main": "spider-rs.linux-arm64-gnu.node",
+  "files": [
+    "spider-rs.linux-arm64-gnu.node"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">= 10"
+  },
+  "libc": [
+    "glibc"
+  ]
+}

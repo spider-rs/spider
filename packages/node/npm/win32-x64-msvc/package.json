@@ -1,0 +1,23 @@
+{
+  "name": "@spider-rs/spider-rs-win32-x64-msvc",
+  "version": "2.55.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spider-rs/spider.git",
+    "directory": "packages/node/npm/win32-x64-msvc"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "main": "spider-rs.win32-x64-msvc.node",
+  "files": [
+    "spider-rs.win32-x64-msvc.node"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">= 10"
+  }
+}

@@ -14,7 +14,7 @@ A basic async example that crawls a web page. Add spider to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-spider = { version = "2", features = ["spider_cloud"] }
+spider = "2"
 ```
 
 And then the code:
@@ -172,7 +172,7 @@ This is needed if `headers` is set in both [spider](../README.md) and [spider_wo
 1. `string_interner_buffer_backend`: Enables the String interning using the buffer backend [default].
 1. `string_interner_string_backend`: Enables the String interning using the string backend.
 1. `string_interner_bucket_backend`: Enables the String interning using the bucket backend.
-1. `spider_cloud`: Runs the crawl through [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=features-flag), which supplies the proxies and the browsers.
+1. `spider_cloud`: Runs the crawl through [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=features-flag), which supplies the proxies and the browsers. It does nothing until you turn it on in code. [Enabled by default]
 
 ### Decentralization
 
@@ -635,4 +635,4 @@ async fn main() {
 }
 ```
 
-Modes: `Proxy` (default), `Api`, `Fallback`, `Smart` (proxy first, then `/scrape` for the pages the proxy path cannot fetch).
+[Spider Cloud from the packages](cloud.md) lists the modes and what each one bills.

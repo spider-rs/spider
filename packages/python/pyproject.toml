@@ -1,0 +1,27 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[tool.maturin]
+features = ["pyo3/extension-module"]
+include = ["spider_rs.pyi", "py.typed"]
+
+[project]
+name = "spider_rs"
+version = "2.55.0"
+description = "Crawl and scrape the web from Python, on your own machine or on Spider Cloud."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+keywords = ["spider", "crawler", "scraper", "web-scraping", "markdown", "rust"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "License :: OSI Approved :: MIT License",
+]
+
+[project.urls]
+Repository = "https://github.com/spider-rs/spider"
+Documentation = "https://github.com/spider-rs/spider/tree/main/docs"
+"Spider Cloud" = "https://spider.cloud/?utm_source=pypi&utm_medium=directory&utm_campaign=spider-py"
