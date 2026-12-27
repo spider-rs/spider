@@ -8438,18 +8438,64 @@ impl Website {
         }
     }
 
+    /// Keep the pages of a scrape until its crawl is done and every page the
+    /// crawl sent has been read.
+    async fn collect_pages(
+        &mut self,
+        mut pages: broadcast::Receiver<Page>,
+        mut done: tokio::sync::oneshot::Receiver<()>,
+    ) {
+        use broadcast::error::{RecvError, TryRecvError};
+
+        loop {
+            tokio::select! {
+                biased;
+                result = pages.recv() => match result {
+                    Ok(page) => self.collect_page(page).await,
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return,
+                },
+                _ = &mut done => break,
+            }
+        }
+
+        loop {
+            match pages.try_recv() {
+                Ok(page) => self.collect_page(page).await,
+                Err(TryRecvError::Lagged(_)) => continue,
+                Err(_) => return,
+            }
+        }
+    }
+
+    /// Keep one page of a scrape.
+    async fn collect_page(&mut self, page: Page) {
+        if let Some(sid) = page.signature {
+            self.insert_signature(sid).await;
+        }
+        let url: CaseInsensitiveString = page.get_url().into();
+        self.insert_link(&url).await;
+        if let Some(p) = self.pages.as_mut() {
+            push_page_capped(p, page);
+            #[cfg(all(feature = "balance", not(feature = "decentralized")))]
+            if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
+                Self::shed_page_html(p).await;
+            }
+        }
+    }
+
     /// Start to scrape/download website with async concurrency.
     pub async fn scrape(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let mut rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(0);
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
             }
 
             // Signal channel to notify when crawl is done
-            let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
             let crawl = async move {
                 w.crawl().await;
@@ -8458,36 +8504,7 @@ impl Website {
                 let _ = done_tx.send(());
             };
 
-            let sub = async {
-                loop {
-                    tokio::select! {
-                        biased;
-                        // Check if crawl is done first
-                        _ = &mut done_rx => {
-                            break;
-                        }
-                        result = rx2.recv() => {
-                            if let Ok(page) = result {
-                                if let Some(sid) = page.signature {
-                                    self.insert_signature(sid).await;
-                                }
-                                { let url: CaseInsensitiveString = page.get_url().into(); self.insert_link(&url).await; }
-                                if let Some(p) = self.pages.as_mut() {
-                                    push_page_capped(p, page);
-                                    #[cfg(all(feature = "balance", not(feature = "decentralized")))]
-                                    if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
-                                        Self::shed_page_html(p).await;
-                                    }
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            };
-
-            tokio::join!(sub, crawl);
+            tokio::join!(self.collect_pages(rx2, done_rx), crawl);
             // Unsubscribe from self to close the original channel for any external subscribers
             self.unsubscribe();
         }
@@ -8497,13 +8514,13 @@ impl Website {
     pub async fn scrape_raw(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let mut rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(0);
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
             }
 
-            let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
             let crawl = async move {
                 w.crawl_raw().await;
@@ -8511,33 +8528,7 @@ impl Website {
                 let _ = done_tx.send(());
             };
 
-            let sub = async {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = &mut done_rx => break,
-                        result = rx2.recv() => {
-                            if let Ok(page) = result {
-                                if let Some(sid) = page.signature {
-                                    self.insert_signature(sid).await;
-                                }
-                                { let url: CaseInsensitiveString = page.get_url().into(); self.insert_link(&url).await; }
-                                if let Some(p) = self.pages.as_mut() {
-                                    push_page_capped(p, page);
-                                    #[cfg(all(feature = "balance", not(feature = "decentralized")))]
-                                    if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
-                                        Self::shed_page_html(p).await;
-                                    }
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            };
-
-            tokio::join!(sub, crawl);
+            tokio::join!(self.collect_pages(rx2, done_rx), crawl);
             self.unsubscribe();
         }
     }
@@ -8546,13 +8537,13 @@ impl Website {
     pub async fn scrape_smart(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let mut rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(0);
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
             }
 
-            let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
             let crawl = async move {
                 w.crawl_smart().await;
@@ -8560,33 +8551,7 @@ impl Website {
                 let _ = done_tx.send(());
             };
 
-            let sub = async {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = &mut done_rx => break,
-                        result = rx2.recv() => {
-                            if let Ok(page) = result {
-                                if let Some(sid) = page.signature {
-                                    self.insert_signature(sid).await;
-                                }
-                                { let url: CaseInsensitiveString = page.get_url().into(); self.insert_link(&url).await; }
-                                if let Some(p) = self.pages.as_mut() {
-                                    push_page_capped(p, page);
-                                    #[cfg(all(feature = "balance", not(feature = "decentralized")))]
-                                    if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
-                                        Self::shed_page_html(p).await;
-                                    }
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            };
-
-            tokio::join!(sub, crawl);
+            tokio::join!(self.collect_pages(rx2, done_rx), crawl);
             self.unsubscribe();
         }
     }
@@ -8595,13 +8560,13 @@ impl Website {
     pub async fn scrape_sitemap(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let mut rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(0);
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
             }
 
-            let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
             let crawl = async move {
                 w.crawl_sitemap().await;
@@ -8609,33 +8574,7 @@ impl Website {
                 let _ = done_tx.send(());
             };
 
-            let sub = async {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = &mut done_rx => break,
-                        result = rx2.recv() => {
-                            if let Ok(page) = result {
-                                if let Some(sid) = page.signature {
-                                    self.insert_signature(sid).await;
-                                }
-                                { let url: CaseInsensitiveString = page.get_url().into(); self.insert_link(&url).await; }
-                                if let Some(p) = self.pages.as_mut() {
-                                    push_page_capped(p, page);
-                                    #[cfg(all(feature = "balance", not(feature = "decentralized")))]
-                                    if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
-                                        Self::shed_page_html(p).await;
-                                    }
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            };
-
-            tokio::join!(sub, crawl);
+            tokio::join!(self.collect_pages(rx2, done_rx), crawl);
             self.unsubscribe();
         }
     }

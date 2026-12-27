@@ -24,9 +24,6 @@ pub mod webdriver_common;
 pub mod decentralized_headers;
 /// Disk options
 pub mod disk;
-/// Spider Cloud crawls
-#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
-pub mod spider_cloud;
 /// URL globbing
 #[cfg(feature = "glob")]
 pub mod glob;
@@ -35,6 +32,9 @@ pub mod glob;
 pub mod openai;
 /// Common modules for OpenAI
 pub mod openai_common;
+/// Spider Cloud crawls
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+pub mod spider_cloud;
 
 /// Gemini
 #[cfg(feature = "gemini")]
