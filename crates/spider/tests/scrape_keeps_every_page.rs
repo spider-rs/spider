@@ -1,5 +1,5 @@
-//! A scrape must keep every page its crawl fetched. The last pages are still
-//! queued when the crawl ends, so each run here checks that none is dropped.
+//! A scrape, and a reader from `subscribe_unbounded`, must get every page the
+//! crawl fetched, however late they read.
 
 #![cfg(all(feature = "sync", not(feature = "decentralized")))]
 
@@ -53,4 +53,51 @@ async fn a_scrape_keeps_every_page() {
             assert_eq!(pages, leaves + 1, "run {run} lost a page");
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_reader_gets_every_page() {
+    let url = serve(1500).await;
+    let mut website = Website::new(&url);
+    let mut closed = website.subscribe_unbounded();
+    closed.close();
+    let mut pages = website.subscribe_unbounded();
+    let mut ring = website.subscribe(16);
+    // A guard taken later must not lose the reader or keep it open.
+    let _guard = website.subscribe_guard();
+
+    website.crawl_raw().await;
+    website.unsubscribe();
+
+    let mut urls = std::collections::HashSet::new();
+    while let Some(page) = pages.recv().await {
+        urls.insert(page.get_url().to_string());
+    }
+    assert_eq!(urls.len(), 1501);
+    assert!(closed.recv().await.is_none());
+    // The bounded channel still drops what its reader is too slow for.
+    assert!(ring.recv().await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reader_ends_with_its_website_and_never_slows_the_crawl() {
+    let url = serve(50).await;
+    let mut website = Website::new(&url);
+    let mut pages = website.subscribe_unbounded();
+    // Nobody reads this one or counts its pages.
+    let _ring = website.subscribe(16);
+
+    let start = std::time::Instant::now();
+    let mut copy = website.clone();
+    tokio::spawn(async move { copy.crawl_raw().await })
+        .await
+        .unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    drop(website);
+
+    let mut count = 0;
+    while pages.recv().await.is_some() {
+        count += 1;
+    }
+    assert_eq!(count, 51);
 }

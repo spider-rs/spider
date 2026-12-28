@@ -6,7 +6,7 @@ resolver = "2"
 
 # Every crate has this version. The Python and Node.js packages use it too.
 [workspace.package]
-version = "2.55.0"
+version = "2.55.1"
 authors = ["j-mendez <jeff@spider.cloud>"]
 repository = "https://github.com/spider-rs/spider"
 homepage = "https://spider.cloud/crates"
@@ -15,8 +15,8 @@ edition = "2021"
 
 # Keep these at the version above.
 [workspace.dependencies]
-spider = { version = "2.55.0", path = "crates/spider" }
-spider_agent = { version = "2.55.0", path = "crates/spider_agent", default-features = false }
-spider_agent_html = { version = "2.55.0", path = "crates/spider_agent_html" }
-spider_agent_types = { version = "2.55.0", path = "crates/spider_agent_types" }
-spider_utils = { version = "2.55.0", path = "crates/spider_utils" }
+spider = { version = "2.55.1", path = "crates/spider" }
+spider_agent = { version = "2.55.1", path = "crates/spider_agent", default-features = false }
+spider_agent_html = { version = "2.55.1", path = "crates/spider_agent_html" }
+spider_agent_types = { version = "2.55.1", path = "crates/spider_agent_types" }
+spider_utils = { version = "2.55.1", path = "crates/spider_utils" }

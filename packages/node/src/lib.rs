@@ -2,11 +2,6 @@
 
 #[macro_use]
 extern crate napi_derive;
-use spider::lazy_static::lazy_static;
-
-lazy_static! {
-  pub static ref BUFFER: usize = (num_cpus::get() * 20).max(88);
-}
 
 pub mod npage;
 pub mod nwebsite;

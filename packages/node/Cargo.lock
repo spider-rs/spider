@@ -3676,7 +3676,7 @@ dependencies = [
 
 [[package]]
 name = "spider"
-version = "2.55.0"
+version = "2.55.1"
 dependencies = [
  "ahash",
  "aho-corasick",
@@ -3765,14 +3765,13 @@ dependencies = [
 
 [[package]]
 name = "spider-rs_spider-rs"
-version = "2.55.0"
+version = "2.55.1"
 dependencies = [
  "futures-util",
  "indexmap",
  "napi",
  "napi-build",
  "napi-derive",
- "num_cpus",
  "openssl",
  "serde",
  "serde_json",
@@ -3782,7 +3781,7 @@ dependencies = [
 
 [[package]]
 name = "spider_agent_types"
-version = "2.55.0"
+version = "2.55.1"
 dependencies = [
  "aho-corasick",
  "llm_models_spider",

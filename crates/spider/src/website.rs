@@ -8470,41 +8470,26 @@ impl Website {
         }
     }
 
-    /// How many pages of a scrape may wait to be read.
-    fn scrape_capacity(&self) -> usize {
-        self.configuration
-            .concurrency_limit
-            .unwrap_or(0)
-            .clamp(256, 4096)
-            .max(*DEFAULT_PERMITS)
-    }
-
     /// Keep the pages of a scrape until its crawl is done and every page the
     /// crawl sent has been read.
     async fn collect_pages(
         &mut self,
-        mut pages: broadcast::Receiver<Page>,
+        mut pages: tokio::sync::mpsc::UnboundedReceiver<Page>,
         mut done: tokio::sync::oneshot::Receiver<()>,
     ) {
-        use broadcast::error::{RecvError, TryRecvError};
+        let mut crawling = true;
 
         loop {
             tokio::select! {
-                biased;
-                result = pages.recv() => match result {
-                    Ok(page) => self.collect_page(page).await,
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => return,
+                page = pages.recv() => match page {
+                    Some(page) => self.collect_page(page).await,
+                    None => return,
                 },
-                _ = &mut done => break,
-            }
-        }
-
-        loop {
-            match pages.try_recv() {
-                Ok(page) => self.collect_page(page).await,
-                Err(TryRecvError::Lagged(_)) => continue,
-                Err(_) => return,
+                _ = &mut done, if crawling => {
+                    crawling = false;
+                    // The pages already sent can still be read.
+                    pages.close();
+                }
             }
         }
     }
@@ -8529,7 +8514,7 @@ impl Website {
     pub async fn scrape(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let rx2 = w.subscribe(self.scrape_capacity());
+            let rx2 = w.subscribe_unbounded();
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
@@ -8555,7 +8540,7 @@ impl Website {
     pub async fn scrape_raw(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let rx2 = w.subscribe(self.scrape_capacity());
+            let rx2 = w.subscribe_unbounded();
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
@@ -8578,7 +8563,7 @@ impl Website {
     pub async fn scrape_smart(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let rx2 = w.subscribe(self.scrape_capacity());
+            let rx2 = w.subscribe_unbounded();
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
@@ -8601,7 +8586,7 @@ impl Website {
     pub async fn scrape_sitemap(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let rx2 = w.subscribe(self.scrape_capacity());
+            let rx2 = w.subscribe_unbounded();
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
@@ -15700,6 +15685,43 @@ impl Website {
         channel.0.subscribe()
     }
 
+    /// Subscribe to every page, however slowly you read them.
+    ///
+    /// [`Self::subscribe`] keeps a fixed number of pages, and a reader that
+    /// falls behind loses the oldest. Here unread pages wait in memory, so read
+    /// them as they arrive on a large crawl. The receiver ends when the website
+    /// is dropped or [`Self::unsubscribe`] is called.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use spider::tokio;
+    /// use spider::website::Website;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let mut website = Website::new("http://example.com");
+    ///     let mut pages = website.subscribe_unbounded();
+    ///
+    ///     tokio::spawn(async move {
+    ///         website.crawl().await;
+    ///     });
+    ///
+    ///     while let Some(page) = pages.recv().await {
+    ///         println!("{}", page.get_url());
+    ///     }
+    /// }
+    /// ```
+    pub fn subscribe_unbounded(&mut self) -> tokio::sync::mpsc::UnboundedReceiver<Page> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let guard = self
+            .channel_guard
+            .get_or_insert_with(ChannelGuard::readers_only);
+        guard.1.retain(|reader| !reader.is_closed());
+        guard.1.push(tx);
+        rx
+    }
+
     /// Get a sender for queueing extra links mid crawl. This does nothing unless the `sync` flag is enabled.
     #[cfg(feature = "sync")]
     pub fn queue(&mut self, capacity: usize) -> Option<broadcast::Sender<String>> {
@@ -15728,6 +15750,9 @@ impl Website {
     #[cfg(feature = "sync")]
     pub fn unsubscribe(&mut self) {
         self.channel.take();
+        if let Some(guard) = self.channel_guard.as_mut() {
+            guard.1.clear();
+        }
     }
 
     /// Get the channel sender to send manual subscriptions.
@@ -15822,8 +15847,18 @@ impl Website {
     #[cfg(feature = "sync")]
     pub fn subscribe_guard(&mut self) -> Option<ChannelGuard> {
         // *note*: it would be better to handle this on page drop if the subscription is used automatically. For now we add the API upfront.
-        let channel_guard = self.channel_guard.get_or_insert_with(ChannelGuard::new);
-        Some(channel_guard.clone())
+        let mut readers = vec![];
+        if let Some(guard) = self.channel_guard.as_mut() {
+            if !guard.0.readers_only {
+                return Some(guard.without_readers());
+            }
+            readers = std::mem::take(&mut guard.1);
+        }
+        let mut guard = ChannelGuard::new();
+        guard.1 = readers;
+        let channel_guard = guard.without_readers();
+        self.channel_guard = Some(guard);
+        Some(channel_guard)
     }
 
     #[cfg(feature = "cron")]
@@ -16538,6 +16573,12 @@ pub async fn channel_send_page(
         page.balance_bytes_tracked = false;
     }
 
+    if let Some(guard) = channel_guard {
+        for reader in guard.1.iter().filter(|reader| !reader.is_closed()) {
+            let _ = reader.send(page.clone());
+        }
+    }
+
     if let Some(c) = channel {
         if c.0.send(page).is_ok() {
             if let Some(guard) = channel_guard {
@@ -16548,13 +16589,21 @@ pub async fn channel_send_page(
 }
 
 /// Guard a channel from closing until all concurrent operations are done.
+///
+/// It goes wherever a page is sent, so it also holds the readers that
+/// [`Website::subscribe_unbounded`] added.
 #[derive(Clone)]
-pub struct ChannelGuard(Arc<ChannelGuardInner>);
+pub struct ChannelGuard(
+    Arc<ChannelGuardInner>,
+    Vec<tokio::sync::mpsc::UnboundedSender<Page>>,
+);
 
 /// Inner state for [`ChannelGuard`].
 pub(crate) struct ChannelGuardInner {
     /// Whether the guard is active. When `false`, `lock()` returns immediately.
     active: AtomicBool,
+    /// Whether the guard only holds readers. Nobody calls `inc` on it.
+    readers_only: bool,
     /// Monotonically increasing count of pages sent into the channel.
     sent: AtomicUsize,
     /// Monotonically increasing count of pages consumed by subscribers.
@@ -16578,12 +16627,32 @@ impl ChannelGuard {
     /// Create a new channel guard.
     #[cfg(feature = "sync")]
     pub(crate) fn new() -> ChannelGuard {
-        ChannelGuard(Arc::new(ChannelGuardInner {
-            active: AtomicBool::new(true),
-            sent: AtomicUsize::new(0),
-            consumed: AtomicUsize::new(0),
-            notify: tokio::sync::Notify::new(),
-        }))
+        Self::build(false)
+    }
+
+    /// A guard that the crawl never waits for.
+    fn readers_only() -> ChannelGuard {
+        Self::build(true)
+    }
+
+    fn build(readers_only: bool) -> ChannelGuard {
+        ChannelGuard(
+            Arc::new(ChannelGuardInner {
+                active: AtomicBool::new(!readers_only),
+                readers_only,
+                sent: AtomicUsize::new(0),
+                consumed: AtomicUsize::new(0),
+                notify: tokio::sync::Notify::new(),
+            }),
+            vec![],
+        )
+    }
+
+    /// The same guard for a caller to keep. With the readers in it, their
+    /// receivers would not end while the caller holds it.
+    #[cfg(feature = "sync")]
+    fn without_readers(&self) -> ChannelGuard {
+        ChannelGuard(self.0.clone(), vec![])
     }
 
     /// Lock the channel until complete. This is only used for when storing the chrome page outside.

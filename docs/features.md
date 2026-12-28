@@ -236,6 +236,8 @@ async fn main() {
 }
 ```
 
+A reader that falls behind loses the oldest pages, because the channel keeps only as many as you ask for. To get every page, use `website.subscribe_unbounded()` and read it with `while let Some(page) = pages.recv().await`. Unread pages wait in memory.
+
 ### Regex Blacklisting
 
 Allow regex for blacklisting routes

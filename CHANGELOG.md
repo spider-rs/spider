@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## v2.55.1
+
+1. feat(website): `Website::subscribe_unbounded()` gives a reader every page of a crawl, however slowly it reads. `subscribe` still keeps a fixed number of pages and drops the oldest when a reader falls behind.
+2. fix(scrape): `scrape`, `scrape_raw`, `scrape_smart` and `scrape_sitemap` read pages that way, so a busy machine cannot make them lose pages.
+
 ## v2.55.0
 
 1. fix(spider_cloud): the `Api`, `Smart` and `Fallback` modes now call the Spider Cloud API. Before this, `Smart` and `Fallback` only used the proxy, and `Api` fetched pages from your own machine. **These modes now use API credits, as their docs describe.** `Api` is the default mode of `spider_cli` when a key is set. `Proxy` mode and crawls with no Spider Cloud settings are unchanged.

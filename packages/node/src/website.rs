@@ -1,5 +1,5 @@
+use crate::NPage;
 use crate::conversions::{ObjectConvert, object_to_u8};
-use crate::{BUFFER, NPage};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use indexmap::IndexMap;
 use napi::bindgen_prelude::{FromNapiValue, Object};
@@ -10,11 +10,7 @@ use spider::compact_str::CompactString;
 use spider::configuration::{
   SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector,
 };
-use spider::tokio::sync::broadcast::{
-  Receiver,
-  error::{RecvError, TryRecvError},
-};
-use spider::tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use spider::tokio::sync::mpsc::UnboundedReceiver;
 use spider::tokio::sync::oneshot;
 use spider::{configuration::RedirectPolicy, utils::shutdown};
 use std::future::Future;
@@ -34,61 +30,14 @@ pub struct SpiderCloudOptions {
   pub return_format: Option<String>,
 }
 
-/// Move pages to a queue with no limit, so a slow callback never loses one.
-/// The queue ends when the crawl's channel closes, or once `done` resolves and
-/// every page already sent has been moved.
-pub fn queue(
-  mut pages: Receiver<spider::page::Page>,
-  done: impl Future<Output = ()> + Send + 'static,
-) -> UnboundedReceiver<spider::page::Page> {
-  let (tx, rx) = unbounded_channel();
-
-  spider::tokio::spawn(async move {
-    spider::tokio::pin!(done);
-
-    loop {
-      let page = spider::tokio::select! {
-        biased;
-        page = pages.recv() => page,
-        _ = &mut done => break,
-      };
-      match page {
-        Ok(page) => {
-          if tx.send(page).is_err() {
-            return;
-          }
-        }
-        Err(RecvError::Lagged(_)) => continue,
-        Err(RecvError::Closed) => return,
-      }
-    }
-
-    loop {
-      match pages.try_recv() {
-        Ok(page) => {
-          if tx.send(page).is_err() {
-            return;
-          }
-        }
-        Err(TryRecvError::Lagged(_)) => continue,
-        Err(_) => return,
-      }
-    }
-  });
-
-  rx
-}
-
 type Callback = ThreadsafeFunction<NPage>;
 
 /// Call back with each page of a crawl that runs elsewhere.
 fn listen(
-  pages: Receiver<spider::page::Page>,
+  mut pages: UnboundedReceiver<spider::page::Page>,
   raw_content: bool,
   callback: Callback,
 ) -> JoinHandle<()> {
-  let mut pages = queue(pages, std::future::pending());
-
   spider::tokio::spawn(async move {
     while let Some(res) = pages.recv().await {
       callback.call(
@@ -115,16 +64,14 @@ impl FromNapiValue for Ignored {
 /// and every call has returned, with the first error a call threw.
 async fn deliver(
   crawl: impl Future<Output = ()>,
-  pages: Receiver<spider::page::Page>,
+  mut pages: UnboundedReceiver<spider::page::Page>,
   raw_content: bool,
   callback: &Callback,
 ) -> napi::Result<()> {
-  let (done, is_done) = oneshot::channel::<()>();
-  let mut pages = queue(pages, async {
-    let _ = is_done.await;
-  });
+  let (done, mut is_done) = oneshot::channel::<()>();
 
   let calls = async {
+    let mut crawling = true;
     let mut open = true;
     let mut running = FuturesUnordered::new();
     let mut result = Ok(());
@@ -134,6 +81,11 @@ async fn deliver(
         page = pages.recv(), if open => match page {
           Some(res) => running.push(callback.call_async::<Ignored>(Ok(NPage::new(&res, raw_content)))),
           None => open = false,
+        },
+        _ = &mut is_done, if crawling => {
+          crawling = false;
+          // The pages already sent can still be read.
+          pages.close();
         },
         Some(returned) = running.next(), if !running.is_empty() => {
           if let (Ok(()), Err(e)) = (&result, returned) {
@@ -300,7 +252,7 @@ impl Website {
   #[napi]
   /// subscribe and add an event listener.
   pub fn subscribe(&mut self, on_page_event: ThreadsafeFunction<NPage>) -> u32 {
-    let pages = self.inner.subscribe(*BUFFER / 2);
+    let pages = self.inner.subscribe_unbounded();
     let handle = listen(pages, self.raw_content, on_page_event);
 
     // always return the highest value as the next id.
@@ -402,7 +354,7 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = self.inner.clone();
-          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback);
+          let handle = listen(website.subscribe_unbounded(), raw_content, callback);
 
           let crawl_id = match self.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -425,7 +377,7 @@ impl Website {
           self.crawl_handles.insert(crawl_id, crawl_handle);
           self.subscription_handles.insert(id, handle);
         } else {
-          let rx2 = self.inner.subscribe(*BUFFER / 2);
+          let rx2 = self.inner.subscribe_unbounded();
 
           let crawl = async {
             if headless {
@@ -493,7 +445,7 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = self.inner.clone();
-          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback);
+          let handle = listen(website.subscribe_unbounded(), raw_content, callback);
 
           let crawl_id = match self.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -512,7 +464,7 @@ impl Website {
           self.crawl_handles.insert(crawl_id, crawl_handle);
           self.subscription_handles.insert(id, handle);
         } else {
-          let rx2 = self.inner.subscribe(*BUFFER / 2);
+          let rx2 = self.inner.subscribe_unbounded();
 
           let crawl = async {
             self.inner.crawl_smart().await;
@@ -572,7 +524,7 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = self.inner.clone();
-          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback);
+          let handle = listen(website.subscribe_unbounded(), raw_content, callback);
 
           let crawl_id = match self.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -595,7 +547,7 @@ impl Website {
           self.crawl_handles.insert(crawl_id, crawl_handle);
           self.subscription_handles.insert(id, handle);
         } else {
-          let rx2 = self.inner.subscribe(*BUFFER / 2);
+          let rx2 = self.inner.subscribe_unbounded();
 
           let crawl = async {
             if headless {
@@ -652,7 +604,7 @@ impl Website {
 
     let cron_handle = match on_page_event {
       Some(callback) => {
-        let pages = self.inner.subscribe(*BUFFER / 2);
+        let pages = self.inner.subscribe_unbounded();
         Some(listen(pages, self.raw_content, callback))
       }
       _ => None,
