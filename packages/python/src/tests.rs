@@ -80,7 +80,9 @@ fn keep<'py, T: Send + 'static>(
   let kept = Arc::new(Mutex::new(vec![]));
   let store = kept.clone();
   let f = on_page(py, move |page| {
-    store.lock().unwrap().push(read(page)?);
+    // Read first. `read` can release the GIL, and a reader may hold the lock.
+    let value = read(page)?;
+    store.lock().unwrap().push(value);
     Ok(())
   });
   (f, kept)
