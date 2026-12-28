@@ -50,7 +50,7 @@ examples/              73 runnable examples covering most features
 benches/               Criterion benchmarks
 ```
 
-Every crate takes its version from `[workspace.package]` in the root `Cargo.toml`. For a new version, change it there, in `[workspace.dependencies]` below it, and in `packages/`. `cargo xtask crates` publishes the crates and stops when a version differs. `cargo xtask` lists the commands that build and publish the Python and Node.js packages.
+Every crate takes its version from `[workspace.package]` in the root `Cargo.toml`. For a new version, change it there, in `[workspace.dependencies]` below it, and in `packages/`. `cargo xtask crates` publishes the crates and stops when a version differs. It also stops after `spider`, because `spider_cli` needs the new version in `Cargo.lock`. Run `cargo update -p spider@OLD --precise NEW`, commit, and run it again. `cargo xtask` lists the commands that build and publish the Python and Node.js packages.
 
 ## How to Contribute
 
