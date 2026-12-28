@@ -9,6 +9,9 @@ from. Copy every machine's packages/dist into one folder before `check`, which
 refuses a file from other source than the commit it runs on. Publish the crates
 first: the packages must match the version of the spider crate.
 
+Linux builds need zig and cargo-zigbuild. The Linux arm64 wheel also needs a newer
+maturin than 1.8.1, which stops at a linker flag it does not know. 1.17.2 works.
+
 A publish that stops half way can be run again. It skips what is already up.
 """
 
@@ -59,9 +62,14 @@ def run(*cmd, cwd=None, env=None):
 def windows_env(target):
     """The settings for a Windows build on another system, from cargo-xwin.
 
-    It needs clang-cl, llvm-lib and lld-link on PATH."""
+    It needs clang, clang-cl, llvm-lib and lld-link on PATH. On ARM, ring always
+    uses clang, which does not know clang-cl's /imsvc, so use a form both accept."""
     out = subprocess.run(["cargo", "xwin", "env", "--target", target], check=True, capture_output=True, text=True).stdout
-    return {**os.environ, **dict(re.findall(r'^export (\w+)="(.*)";$', out, re.M))}
+    env = dict(re.findall(r'^export (\w+)="(.*)";$', out, re.M))
+    for name in env:
+        if name.startswith(("CFLAGS", "CXXFLAGS")):
+            env[name] = re.sub(r"/imsvc (\S+)", r"-Xclang -internal-isystem -Xclang \1", env[name])
+    return {**os.environ, **env}
 
 
 def toml_version(path):
@@ -118,8 +126,12 @@ def build(targets):
             # The files napi generates are the same on every platform.
             run("cargo-zigbuild", "zigbuild", "--release", "--target", f"{target}.{GLIBC}", cwd=NODE)
             shutil.copy2(NODE / "target" / target / "release/libspider_rs_spider_rs.so", files[0])
+        elif env:
+            # Not `napi build`: it calls cargo-xwin, which sets its own flags again.
+            run("cargo", "build", "--release", "--target", target, cwd=NODE, env=env)
+            shutil.copy2(NODE / "target" / target / "release/spider_rs_spider_rs.dll", files[0])
         else:
-            run("npx", "napi", "build", "--platform", "--release", "--target", target, cwd=NODE, env=env)
+            run("npx", "napi", "build", "--platform", "--release", "--target", target, cwd=NODE)
             shutil.copy2(NODE / files[0].name, files[0])
         if wheel:
             py = ["maturin", "build", "--release", "--target", target, "--out", dist]
