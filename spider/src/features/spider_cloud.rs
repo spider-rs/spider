@@ -114,6 +114,9 @@ impl SpiderCloudEngine {
         let mut api_config = config.clone();
         api_config.return_format = SpiderCloudReturnFormat::Raw;
         api_config.return_formats = None;
+        if let Some(extra) = api_config.extra_params.as_mut() {
+            extra.retain(|name, _| name != "return_format");
+        }
 
         Self {
             config: config.clone(),
@@ -157,8 +160,18 @@ impl SpiderCloudEngine {
     }
 }
 
+/// Whether this may be the proxy refusing the account, not the site's answer.
+/// The two look the same for an `http` page. The API then says which it is.
+fn proxy_may_refuse(url: &str, status: StatusCode) -> bool {
+    matches!(status.as_u16(), 401 | 402 | 407)
+        && url
+            .get(..7)
+            .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+}
+
 /// Hand a page response to the crawl loop.
 fn into_engine_response(res: PageResponse) -> EngineResponse {
+    let body = res.content.unwrap_or_default();
     EngineResponse {
         status_code: res.status_code,
         final_url: res.final_url,
@@ -167,7 +180,9 @@ fn into_engine_response(res: PageResponse) -> EngineResponse {
         remote_addr: res.remote_addr,
         #[cfg(feature = "cookies")]
         response_cookies: res.cookies,
-        body: res.content.unwrap_or_default(),
+        // A longer declared length is how an engine reports a cut body.
+        declared_content_length: res.content_truncated.then_some(body.len() as u64 + 1),
+        body,
         served: true,
         ..Default::default()
     }
@@ -187,11 +202,12 @@ impl HttpFetchEngine for SpiderCloudEngine {
             let res =
                 crate::utils::fetch_page_html_raw_only(req.url, &self.proxied, req.only_html).await;
             // A redirect has no body, which is not a sign of a block.
-            if res.status_code.is_redirection()
-                || res.status_code == StatusCode::NO_CONTENT
-                || !self
-                    .config
-                    .should_fallback(res.status_code.as_u16(), res.content.as_deref())
+            if !proxy_may_refuse(req.url, res.status_code)
+                && (res.status_code.is_redirection()
+                    || res.status_code == StatusCode::NO_CONTENT
+                    || !self
+                        .config
+                        .should_fallback(res.status_code.as_u16(), res.content.as_deref()))
             {
                 return Ok(into_engine_response(res));
             }
@@ -252,7 +268,11 @@ fn is_html(page: &Page, bytes: &[u8]) -> bool {
     {
         Some(content_type) => content_type.to_ascii_lowercase().contains("html"),
         // An API page has no headers.
-        None => bytes.trim_ascii_start().starts_with(b"<"),
+        None => bytes
+            .strip_prefix(b"\xef\xbb\xbf")
+            .unwrap_or(bytes)
+            .trim_ascii_start()
+            .starts_with(b"<"),
     }
 }
 
@@ -308,10 +328,12 @@ fn html_to_text(html: &str) -> String {
                     Ok(())
                 }),
             ],
+            // Unusual markup must not fail the whole page.
+            strict: false,
             ..RewriteStrSettings::new()
         },
     )
-    .unwrap_or_default();
+    .unwrap_or_else(|_| html.to_string());
 
     let mut text = String::with_capacity(stripped.len());
     for line in stripped.lines() {
@@ -402,6 +424,30 @@ mod tests {
              <p>Fish &amp; chips&nbsp;&#8212; &#x41;</p></body></html>",
         );
         assert_eq!(text, "Hello there\nFish & chips \u{2014} A");
+    }
+
+    #[test]
+    fn text_survives_ambiguous_markup() {
+        let text =
+            html_to_text("<p>Before</p><select><xmp><script>x</script></xmp></select><p>After</p>");
+        assert!(text.contains("Before"), "{text:?}");
+    }
+
+    #[test]
+    fn a_cut_body_is_reported() {
+        let res = |content_truncated| PageResponse {
+            content: Some(b"part".to_vec()),
+            content_truncated,
+            ..Default::default()
+        };
+        assert_eq!(
+            into_engine_response(res(true)).declared_content_length,
+            Some(5)
+        );
+        assert_eq!(
+            into_engine_response(res(false)).declared_content_length,
+            None
+        );
     }
 
     #[test]

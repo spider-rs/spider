@@ -5,11 +5,12 @@
 1. fix(spider_cloud): the `Api`, `Smart` and `Fallback` modes now call the Spider Cloud API. Before this, `Smart` and `Fallback` only used the proxy, and `Api` fetched pages from your own machine. **These modes now use API credits, as their docs describe.** `Api` is the default mode of `spider_cli` when a key is set. `Proxy` mode and crawls with no Spider Cloud settings are unchanged.
 2. fix(spider_cloud): `with_return_format` and `with_return_formats` take effect in those three modes. Links are read from the HTML first, so a markdown crawl still follows them.
 3. feat(spider_cloud): `Website::get_spider_cloud_error()` says why a crawl was refused. A bad key or an account with no credits stops the crawl.
-4. fix(spider_cloud): with the `chrome` feature, those three modes no longer start a local Chrome.
+4. fix(spider_cloud): with the `chrome` feature, `crawl`, `crawl_smart` and `scrape` no longer start a local Chrome in those three modes. `crawl_raw_send` and the calls that ask for Chrome by name do not use the API, and those Chrome calls can load pages from your own machine.
 5. feat(spider_cloud): `SpiderCloudConfig::from_env()` reads the key from `SPIDER_CLOUD_API_KEY`, then `SPIDER_API_KEY`, and returns an error when neither is set. `from_options` takes the mode and return format as text.
 6. feat: `spider_cloud` is a default feature. It adds the Spider Cloud code and does nothing until you turn it on in code. A key in the environment is not enough.
 7. fix(cache): a new project that uses `cache`, `cache_mem` or another cache feature compiles again. `http-cache` and `http-cache-reqwest` stay on 1.0.0-alpha.7, because later versions move a part that Spider needs behind a feature.
-8. fix(scrape): `scrape`, `scrape_raw`, `scrape_smart` and `scrape_sitemap` keep every page. Before this, pages still queued when the crawl ended could be lost.
+8. fix(scrape): `scrape`, `scrape_raw`, `scrape_smart` and `scrape_sitemap` keep the pages still queued when the crawl ends. Before this, they could be lost.
+9. fix(spider_cloud): a crawl never leaves from your own machine because of a bad key or an earlier local crawl. A key or proxy address that cannot be used now fails the crawl, and a `Website` that turns the cloud on after a local crawl gets a new client.
 
 ## v2.54.12
 

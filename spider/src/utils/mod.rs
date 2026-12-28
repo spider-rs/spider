@@ -7603,10 +7603,14 @@ pub(crate) async fn request_spider_cloud(
         body["stealth"] = serde_json::json!(true);
     }
 
-    // Merge extra_params into the body
+    // Merge extra_params into the body. One call fetches one page, so they
+    // cannot change the URL or the limit.
     if let Some(ref extra) = config.extra_params {
         if let serde_json::Value::Object(ref mut map) = body {
             for (k, v) in extra {
+                if k == "url" || k == "limit" {
+                    continue;
+                }
                 map.insert(k.clone(), v.clone());
             }
         }

@@ -3316,10 +3316,11 @@ impl Default for SpiderCloudConfig {
 
 #[cfg(feature = "spider_cloud")]
 impl SpiderCloudConfig {
-    /// Create a new config with defaults (Proxy mode).
+    /// Create a new config with defaults (Proxy mode). Spaces and line breaks
+    /// around the key are removed.
     pub fn new(api_key: impl Into<String>) -> Self {
         Self {
-            api_key: api_key.into(),
+            api_key: api_key.into().trim().to_string(),
             ..Default::default()
         }
     }

@@ -1109,6 +1109,26 @@ fn push_page_capped(pages: &mut Vec<Page>, page: Page) {
     }
 }
 
+/// The Spider Cloud proxy with its key. `None` when the address or the key
+/// cannot be used in a request.
+#[cfg(feature = "spider_cloud")]
+fn spider_cloud_proxy(
+    config: &crate::configuration::SpiderCloudConfig,
+) -> Option<crate::client::Proxy> {
+    let proxy = crate::client::Proxy::all(&config.proxy_url).ok()?;
+    let auth =
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {}", config.api_key)).ok()?;
+    Some(proxy.custom_http_auth(auth))
+}
+
+/// A proxy that refuses every connection. It stands in for a Spider Cloud
+/// proxy that cannot be used, so no request leaves from this machine.
+#[cfg(feature = "spider_cloud")]
+fn closed_proxy() -> crate::client::Proxy {
+    log::error!("the Spider Cloud API key or proxy address is not valid, so requests will fail");
+    crate::client::Proxy::all("http://127.0.0.1:0").expect("a valid proxy address")
+}
+
 /// Extend a retained page buffer, honoring [`PAGES_MEMORY_LIMIT`].
 ///
 /// Mirrors [`push_page_capped`] for the bulk path; the unlimited default
@@ -1455,6 +1475,9 @@ pub struct Website {
     /// Why Spider Cloud refused the last crawl. Shared by every clone.
     #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
     pub(crate) spider_cloud_error: crate::features::spider_cloud::SharedCloudError,
+    /// The proxy address and key that `client` was built with, if any.
+    #[cfg(feature = "spider_cloud")]
+    client_cloud: Option<(String, String)>,
     /// `fetch_engine` holds the Spider Cloud engine, not one the caller set.
     /// Still true after a crawl that was dropped before it ended.
     #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
@@ -3734,15 +3757,7 @@ impl Website {
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
             // `Api` mode sends pages to the API. Its robots.txt and sitemap
             // requests still leave through the proxy, never this machine.
-            {
-                match (
-                    crate::client::Proxy::all(&sc.proxy_url),
-                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
-                ) {
-                    (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
-                    _ => client,
-                }
-            }
+            client.proxy(spider_cloud_proxy(sc).unwrap_or_else(closed_proxy))
         } else {
             client
         };
@@ -3815,15 +3830,7 @@ impl Website {
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
             // `Api` mode sends pages to the API. Its robots.txt and sitemap
             // requests still leave through the proxy, never this machine.
-            {
-                match (
-                    crate::client::Proxy::all(&sc.proxy_url),
-                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
-                ) {
-                    (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
-                    _ => client,
-                }
-            }
+            client.proxy(spider_cloud_proxy(sc).unwrap_or_else(closed_proxy))
         } else {
             client
         };
@@ -3906,7 +3913,30 @@ impl Website {
     /// Set the HTTP client to use directly. This is helpful if you manually call 'website.configure_http_client' before the crawl.
     pub fn set_http_client(&mut self, client: Client) -> &Option<Client> {
         self.client = Some(client);
+        #[cfg(feature = "spider_cloud")]
+        {
+            self.client_cloud = self.cloud_client_key();
+        }
         &self.client
+    }
+
+    /// The Spider Cloud settings a client is built from.
+    #[cfg(feature = "spider_cloud")]
+    fn cloud_client_key(&self) -> Option<(String, String)> {
+        self.configuration
+            .spider_cloud
+            .as_ref()
+            .map(|c| (c.proxy_url.clone(), c.api_key.clone()))
+    }
+
+    /// The stored client, unless the Spider Cloud settings changed since it
+    /// was built. An older client would skip the proxy, or keep using it.
+    fn reusable_client(&self) -> Option<&Client> {
+        #[cfg(feature = "spider_cloud")]
+        if self.client_cloud != self.cloud_client_key() {
+            return None;
+        }
+        self.client.as_ref()
     }
 
     /// Build a client configured with a single proxy for use in rotation.
@@ -3946,15 +3976,7 @@ impl Website {
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
             // `Api` mode sends pages to the API. Its robots.txt and sitemap
             // requests still leave through the proxy, never this machine.
-            {
-                match (
-                    crate::client::Proxy::all(&sc.proxy_url),
-                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
-                ) {
-                    (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
-                    _ => client,
-                }
-            }
+            client.proxy(spider_cloud_proxy(sc).unwrap_or_else(closed_proxy))
         } else {
             client
         };
@@ -4015,15 +4037,7 @@ impl Website {
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
             // `Api` mode sends pages to the API. Its robots.txt and sitemap
             // requests still leave through the proxy, never this machine.
-            {
-                match (
-                    crate::client::Proxy::all(&sc.proxy_url),
-                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
-                ) {
-                    (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
-                    _ => client,
-                }
-            }
+            client.proxy(spider_cloud_proxy(sc).unwrap_or_else(closed_proxy))
         } else {
             client
         };
@@ -4614,6 +4628,11 @@ impl Website {
 
         crate::utils::connect::init_background_runtime();
 
+        #[cfg(feature = "spider_cloud")]
+        if self.reusable_client().is_none() {
+            self.client = None;
+            self.client_cloud = self.cloud_client_key();
+        }
         let client = match self.client.take() {
             Some(client) => client,
             _ => self.configure_http_client(),
@@ -8120,7 +8139,7 @@ impl Website {
         let __body = async {
             if !self.status.eq(&CrawlStatus::FirewallBlocked) {
                 let (client, handle) = (
-                    match &self.client {
+                    match self.reusable_client() {
                         Some(c) => c.to_owned(),
                         _ => self.configure_http_client(),
                     },
@@ -8161,7 +8180,7 @@ impl Website {
         let __body = async {
             if !self.status.eq(&CrawlStatus::FirewallBlocked) {
                 let (client, handle) = (
-                    match &self.client {
+                    match self.reusable_client() {
                         Some(c) => c.to_owned(),
                         _ => self.configure_http_client(),
                     },
@@ -8201,7 +8220,7 @@ impl Website {
     pub async fn fetch_chrome(&self, url: Option<&str>) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let (client, handle) = (
-                match &self.client {
+                match self.reusable_client() {
                     Some(c) => c.to_owned(),
                     _ => self.configure_http_client(),
                 },
@@ -8225,7 +8244,7 @@ impl Website {
     ) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let (client, handle) = (
-                match &self.client {
+                match self.reusable_client() {
                     Some(c) => c.to_owned(),
                     _ => self.configure_http_client(),
                 },
@@ -8324,6 +8343,19 @@ impl Website {
     fn install_cloud_engine(&mut self, client: &Client) -> bool {
         self.spider_cloud_error.store(None);
         self.remove_cloud_engine();
+        if self
+            .configuration
+            .spider_cloud
+            .as_deref()
+            .is_some_and(|c| spider_cloud_proxy(c).is_none())
+        {
+            let error = crate::features::spider_cloud::SpiderCloudError {
+                status: 0,
+                message: "the API key or proxy address is not valid".into(),
+            };
+            self.spider_cloud_error
+                .store(Some(std::sync::Arc::new(error)));
+        }
         if !self.crawls_through_cloud() {
             return false;
         }
@@ -8438,6 +8470,15 @@ impl Website {
         }
     }
 
+    /// How many pages of a scrape may wait to be read.
+    fn scrape_capacity(&self) -> usize {
+        self.configuration
+            .concurrency_limit
+            .unwrap_or(0)
+            .clamp(256, 4096)
+            .max(*DEFAULT_PERMITS)
+    }
+
     /// Keep the pages of a scrape until its crawl is done and every page the
     /// crawl sent has been read.
     async fn collect_pages(
@@ -8488,7 +8529,7 @@ impl Website {
     pub async fn scrape(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(self.scrape_capacity());
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
@@ -8514,7 +8555,7 @@ impl Website {
     pub async fn scrape_raw(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(self.scrape_capacity());
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
@@ -8537,7 +8578,7 @@ impl Website {
     pub async fn scrape_smart(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(self.scrape_capacity());
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
@@ -8560,7 +8601,7 @@ impl Website {
     pub async fn scrape_sitemap(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(self.scrape_capacity());
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
@@ -8831,6 +8872,13 @@ impl Website {
         let client_rotator = self.client_rotator.clone();
         #[cfg(feature = "hedge")]
         let hedge_config = self.configuration.hedge.clone();
+        // A second copy of a slow request could be a second paid API call.
+        #[cfg(all(
+            feature = "hedge",
+            feature = "spider_cloud",
+            not(feature = "decentralized")
+        ))]
+        let hedge_config = hedge_config.filter(|_| !self.spider_cloud_installed);
         #[cfg(feature = "hedge")]
         let hedge_tracker = Arc::new(crate::utils::hedge::HedgeTracker::default());
         let mut selector: (

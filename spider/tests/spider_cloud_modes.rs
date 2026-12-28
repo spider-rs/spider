@@ -378,3 +378,127 @@ async fn a_cancelled_crawl_does_not_turn_the_cloud_off() {
     assert_eq!(paths(&site), Vec::<String>::new(), "direct requests");
     assert_eq!(paths(&api), ["/crawl", "/crawl"]);
 }
+
+/// A client from an earlier local crawl must not be used once the cloud is on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turning_the_cloud_on_replaces_the_local_client() {
+    let (site_url, site) = serve(|r| (200, HTML, site_page(&r.path))).await;
+    let (proxy_url, proxy) = serve(proxy_ok).await;
+    let (api_url, _api) = serve(api_page).await;
+
+    let mut website = Website::new(&format!("{site_url}/"));
+    website.with_respect_robots_txt(false).with_limit(10);
+    website.crawl_raw().await;
+    let local = paths(&site).len();
+    assert_eq!(local, 2);
+
+    website.with_spider_cloud_config(
+        SpiderCloudConfig::new("test-key")
+            .with_mode(SpiderCloudMode::Smart)
+            .with_api_url(api_url)
+            .with_proxy_url(proxy_url),
+    );
+    website.crawl_raw().await;
+
+    assert_eq!(paths(&site).len(), local, "direct requests");
+    assert!(!paths(&proxy).is_empty());
+}
+
+/// A key that cannot be sent must stop the crawl, not turn the proxy off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unusable_key_never_crawls_from_this_machine() {
+    assert_eq!(SpiderCloudConfig::new(" key\n").api_key, "key");
+
+    for mode in [SpiderCloudMode::Smart, SpiderCloudMode::Api] {
+        let run = run(
+            mode,
+            10,
+            |mut c| {
+                c.api_key = "bad\nkey".into();
+                c
+            },
+            proxy_ok,
+            api_page,
+        )
+        .await;
+        assert_eq!(paths(&run.site), Vec::<String>::new(), "direct requests");
+        assert_eq!(paths(&run.api), Vec::<String>::new());
+        assert!(run.website.get_spider_cloud_error().is_some());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_by_the_proxy_is_not_page_content() {
+    for status in [401u16, 402, 407] {
+        let run = run(
+            SpiderCloudMode::Smart,
+            10,
+            |c| c,
+            move |_| (status, "application/json", r#"{"error":"proxy"}"#.into()),
+            |_| (402, "application/json", r#"{"error":"no credits"}"#.into()),
+        )
+        .await;
+        assert_eq!(paths(&run.api).len(), 1);
+        let err = run.website.get_spider_cloud_error().expect("an error");
+        assert_eq!(err.status, 402);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extra_parameters_cannot_ask_for_more_pages() {
+    let extra = [("limit", 50.into()), ("return_format", "text".into())]
+        .map(|(k, v): (&str, serde_json::Value)| (k.to_string(), v));
+    let run = run(
+        SpiderCloudMode::Api,
+        10,
+        |mut c| {
+            c.extra_params = Some(extra.into_iter().collect());
+            c
+        },
+        proxy_ok,
+        api_page,
+    )
+    .await;
+
+    assert_eq!(paths(&run.api).len(), 2);
+    for request in run.api.lock().unwrap().iter() {
+        assert!(request.body.contains("\"limit\":1"), "{}", request.body);
+        assert!(request.body.contains("\"raw\""), "{}", request.body);
+    }
+}
+
+/// A slow page must not be requested, and paid for, twice.
+#[cfg(feature = "hedge")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slow_page_is_paid_for_once() {
+    use std::time::Duration;
+
+    let (site_url, site) = serve(|r| (200, HTML, site_page(&r.path))).await;
+    let (proxy_url, _proxy) = serve(proxy_ok).await;
+    let (api_url, api) = serve(|r| {
+        tokio::task::block_in_place(|| std::thread::sleep(Duration::from_millis(400)));
+        api_page(r)
+    })
+    .await;
+
+    let mut website = Website::new(&format!("{site_url}/"));
+    website
+        .with_respect_robots_txt(false)
+        .with_limit(10)
+        .with_proxies(Some(vec![proxy_url.clone(), proxy_url.clone()]))
+        .with_hedge(spider::utils::hedge::HedgeConfig {
+            delay: Duration::from_millis(50),
+            ..Default::default()
+        })
+        .with_spider_cloud_config(
+            SpiderCloudConfig::new("test-key")
+                .with_mode(SpiderCloudMode::Api)
+                .with_api_url(api_url)
+                .with_proxy_url(proxy_url),
+        );
+    website.crawl().await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+
+    assert_eq!(paths(&site), Vec::<String>::new(), "direct requests");
+    assert_eq!(paths(&api), ["/crawl", "/crawl"]);
+}

@@ -7,11 +7,8 @@ use spider::website::Website;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-const LEAVES: usize = 7;
-const RUNS: usize = 100;
-
-/// Serve a start page that links to `LEAVES` pages.
-async fn serve() -> String {
+/// Serve a start page that links to `leaves` pages.
+async fn serve(leaves: usize) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
 
@@ -21,7 +18,7 @@ async fn serve() -> String {
                 let mut buf = [0u8; 4096];
                 let n = socket.read(&mut buf).await.unwrap_or(0);
                 let links: String = if buf[..n].starts_with(b"GET / ") {
-                    (0..LEAVES)
+                    (0..leaves)
                         .map(|i| format!("<a href=\"/{i}\">{i}</a>"))
                         .collect()
                 } else {
@@ -46,12 +43,14 @@ async fn serve() -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_scrape_keeps_every_page() {
-    let url = serve().await;
-
-    for run in 0..RUNS {
-        let mut website = Website::new(&url);
-        website.scrape_raw().await;
-        let pages = website.get_pages().map_or(0, |p| p.len());
-        assert_eq!(pages, LEAVES + 1, "run {run} lost a page");
+    // Many short crawls, then a few with more pages than can be in flight.
+    for (leaves, runs) in [(7, 100), (400, 3)] {
+        let url = serve(leaves).await;
+        for run in 0..runs {
+            let mut website = Website::new(&url);
+            website.scrape_raw().await;
+            let pages = website.get_pages().map_or(0, |p| p.len());
+            assert_eq!(pages, leaves + 1, "run {run} lost a page");
+        }
     }
 }
