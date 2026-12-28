@@ -1,4 +1,5 @@
 use napi::bindgen_prelude::Reference;
+use napi::{Env, JsObject};
 
 /// a simple page object
 #[napi]
@@ -33,30 +34,16 @@ impl Page {
 
   #[napi(ts_return_type = "Promise<this>")]
   /// get the page content
-  // Returning `&Self` from an async method resolves with a stale handle, which
-  // can hang Node.js. A `Reference` stays valid across the await.
-  pub async unsafe fn fetch(&mut self, this: Reference<Page>) -> Reference<Page> {
-    use spider::{
-      lazy_static::lazy_static, reqwest::Client, reqwest_middleware::ClientWithMiddleware,
-    };
-    lazy_static! {
-      /// top level single page client to re-use.
-      pub static ref PAGE_CLIENT: ClientWithMiddleware = {
-        let reqwest_client = Client::builder().build().unwrap_or_default();
-        let client = spider::reqwest_middleware::ClientBuilder::new(reqwest_client).build();
-
-        client
-      };
-    }
-    let page = spider::page::Page::new_page(&self.url, &PAGE_CLIENT).await;
-    self.status_code = page.status_code.into();
-    self.inner = Some(page);
-    self.selectors = Some(spider::page::get_page_selectors(
-      &self.url,
-      self.subdomains.unwrap_or_default(),
-      self.tld.unwrap_or_default(),
-    ));
-    this
+  // An async method that returns `&Self` resolves with a stale handle, which can
+  // hang Node.js. A `Reference` stays valid until the promise resolves.
+  pub fn fetch(&self, env: Env, mut this: Reference<Page>) -> napi::Result<JsObject> {
+    env.execute_tokio_future(
+      async move {
+        this.load().await;
+        Ok(this)
+      },
+      |_, this| Ok(this),
+    )
   }
 
   #[napi]
@@ -93,5 +80,30 @@ impl Page {
       Some(inner) => inner.get_html_bytes_u8(),
       _ => Default::default(),
     }
+  }
+}
+
+impl Page {
+  async fn load(&mut self) {
+    use spider::{
+      lazy_static::lazy_static, reqwest::Client, reqwest_middleware::ClientWithMiddleware,
+    };
+    lazy_static! {
+      /// top level single page client to re-use.
+      pub static ref PAGE_CLIENT: ClientWithMiddleware = {
+        let reqwest_client = Client::builder().build().unwrap_or_default();
+        let client = spider::reqwest_middleware::ClientBuilder::new(reqwest_client).build();
+
+        client
+      };
+    }
+    let page = spider::page::Page::new_page(&self.url, &PAGE_CLIENT).await;
+    self.status_code = page.status_code.into();
+    self.inner = Some(page);
+    self.selectors = Some(spider::page::get_page_selectors(
+      &self.url,
+      self.subdomains.unwrap_or_default(),
+      self.tld.unwrap_or_default(),
+    ));
   }
 }
