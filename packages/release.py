@@ -49,11 +49,19 @@ SOURCE = ["Cargo.toml", "spider", "spider_agent", "spider_agent_html", "spider_a
 GENERATED = [f"packages/node/{name}" for name in ("index.js", "index.d.ts", "package-lock.json")]
 
 
-def run(*cmd, cwd=None):
+def run(*cmd, cwd=None, env=None):
     print("+", *cmd, flush=True)
     # npm and npx are .cmd files on Windows, so find the full name first.
     exe = shutil.which(str(cmd[0])) or sys.exit(f"{cmd[0]} is not installed")
-    subprocess.run([exe, *map(str, cmd[1:])], cwd=cwd, check=True)
+    subprocess.run([exe, *map(str, cmd[1:])], cwd=cwd, check=True, env=env)
+
+
+def windows_env(target):
+    """The settings for a Windows build on another system, from cargo-xwin.
+
+    It needs clang-cl, llvm-lib and lld-link on PATH."""
+    out = subprocess.run(["cargo", "xwin", "env", "--target", target], check=True, capture_output=True, text=True).stdout
+    return {**os.environ, **dict(re.findall(r'^export (\w+)="(.*)";$', out, re.M))}
 
 
 def toml_version(path):
@@ -106,14 +114,15 @@ def build(targets):
         node = ["npx", "napi", "build", "--platform", "--release", "--target", target]
         if linux:
             node += ["--features", "vendored-openssl", "--zig", "--zig-abi-suffix", GLIBC]
-        run(*node, cwd=NODE)
+        env = windows_env(target) if "windows" in target and sys.platform != "win32" else None
+        run(*node, cwd=NODE, env=env)
         files = [dist / f"spider-rs.{platform}.node"]
         shutil.copy2(NODE / files[0].name, files[0])
         if wheel:
             py = ["maturin", "build", "--release", "--target", target, "--out", dist]
             if linux:
                 py += ["--zig", "--compatibility", "manylinux_" + GLIBC.replace(".", "_")]
-            run(*py, cwd=PYTHON)
+            run(*py, cwd=PYTHON, env=env)
             files += wheels_in(dist, wheel)
         record = {"source": built_from, "files": {f.name: digest(f) for f in files}}
         (dist / f"{target}.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
