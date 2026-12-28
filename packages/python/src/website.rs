@@ -11,9 +11,58 @@ use spider::configuration::{
 use spider::tokio::sync::mpsc::UnboundedReceiver;
 use spider::tokio::sync::oneshot;
 use spider::tokio::task::JoinHandle;
-use spider::utils::shutdown;
+use spider::utils::{reset, shutdown};
+use std::collections::HashMap;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
+
+/// The crawls that hold their `Website` until they end, by its address.
+static RUNNING: LazyLock<Mutex<HashMap<usize, (String, Arc<AtomicBool>)>>> =
+  LazyLock::new(Default::default);
+
+/// Lets `stop` reach a crawl whose `Website` is borrowed.
+struct Running {
+  key: usize,
+  url: String,
+  stopped: Arc<AtomicBool>,
+}
+
+impl Running {
+  fn new(slf: &PyRefMut<'_, Website>) -> Self {
+    let running = Self {
+      key: slf.as_ptr() as usize,
+      url: slf.inner.get_url().inner().to_string(),
+      stopped: Default::default(),
+    };
+    let entry = (running.url.clone(), running.stopped.clone());
+    RUNNING.lock().unwrap().insert(running.key, entry);
+    running
+  }
+
+  /// Stop the crawl of a borrowed `Website`. The links it found are kept.
+  fn stop(website: &Bound<'_, Website>) -> bool {
+    let key = website.as_ptr() as usize;
+    let Some((url, stopped)) = RUNNING.lock().unwrap().get(&key).cloned() else {
+      return false;
+    };
+    stopped.store(true, Ordering::Relaxed);
+    get_runtime().spawn(async move { shutdown(&url).await });
+    true
+  }
+}
+
+impl Drop for Running {
+  fn drop(&mut self) {
+    RUNNING.lock().unwrap().remove(&self.key);
+    if self.stopped.load(Ordering::Relaxed) {
+      // A new crawl reads the last signal, so do not leave this one there.
+      let url = std::mem::take(&mut self.url);
+      get_runtime().block_on(reset(&url));
+    }
+  }
+}
 
 /// Call back with a page. The crawl goes on after an exception, so print it.
 fn call_back(callback: &PyObject, page: NPage, with_id: bool) {
@@ -50,6 +99,7 @@ async fn deliver(
   mut pages: UnboundedReceiver<spider::page::Page>,
   raw_content: bool,
   callback: &PyObject,
+  stopped: &AtomicBool,
 ) {
   let (done, mut is_done) = oneshot::channel::<()>();
 
@@ -63,6 +113,7 @@ async fn deliver(
       loop {
         spider::tokio::select! {
           page = pages.recv() => match page {
+            Some(_) if stopped.load(Ordering::Relaxed) => (),
             Some(res) => call_back(callback, new_page(&res, raw_content), false),
             None => break,
           },
@@ -176,7 +227,10 @@ impl Website {
 
   /// stop a crawl.
   #[pyo3(signature = (id=None))]
-  pub fn stop(mut slf: PyRefMut<'_, Self>, id: Option<u32>) -> bool {
+  pub fn stop(slf: &Bound<'_, Self>, id: Option<u32>) -> bool {
+    let Ok(mut slf) = slf.try_borrow_mut() else {
+      return Running::stop(slf);
+    };
     slf.inner.stop();
 
     // prevent the last background run
@@ -266,6 +320,7 @@ impl Website {
         } else {
           let rx2 = slf.inner.subscribe_unbounded();
 
+          let running = Running::new(&slf);
           let py = slf.py();
           let website = &mut slf.inner;
 
@@ -277,7 +332,8 @@ impl Website {
             }
           };
 
-          py.allow_threads(|| get_runtime().block_on(deliver(crawl, rx2, raw_content, &callback)));
+          let pages = deliver(crawl, rx2, raw_content, &callback, &running.stopped);
+          py.allow_threads(|| get_runtime().block_on(pages));
         }
       }
       _ => {
@@ -300,6 +356,7 @@ impl Website {
 
           slf.crawl_handles.insert(crawl_id, crawl_handle);
         } else {
+          let _running = Running::new(&slf);
           let py = slf.py();
           let website = &mut slf.inner;
 
@@ -365,6 +422,7 @@ impl Website {
         } else {
           let rx2 = slf.inner.subscribe_unbounded();
 
+          let running = Running::new(&slf);
           let py = slf.py();
           let website = &mut slf.inner;
 
@@ -372,7 +430,8 @@ impl Website {
             website.crawl_smart().await;
           };
 
-          py.allow_threads(|| get_runtime().block_on(deliver(crawl, rx2, raw_content, &callback)));
+          let pages = deliver(crawl, rx2, raw_content, &callback, &running.stopped);
+          py.allow_threads(|| get_runtime().block_on(pages));
         }
       }
       _ => {
@@ -391,6 +450,7 @@ impl Website {
 
           slf.crawl_handles.insert(crawl_id, crawl_handle);
         } else {
+          let _running = Running::new(&slf);
           let py = slf.py();
           let website = &mut slf.inner;
 
@@ -460,6 +520,7 @@ impl Website {
         } else {
           let rx2 = slf.inner.subscribe_unbounded();
 
+          let running = Running::new(&slf);
           let py = slf.py();
           let website = &mut slf.inner;
 
@@ -471,7 +532,8 @@ impl Website {
             }
           };
 
-          py.allow_threads(|| get_runtime().block_on(deliver(crawl, rx2, raw_content, &callback)));
+          let pages = deliver(crawl, rx2, raw_content, &callback, &running.stopped);
+          py.allow_threads(|| get_runtime().block_on(pages));
         }
       }
       _ => {
@@ -494,6 +556,7 @@ impl Website {
 
           slf.crawl_handles.insert(crawl_id, crawl_handle);
         } else {
+          let _running = Running::new(&slf);
           let py = slf.py();
           let website = &mut slf.inner;
 
