@@ -35,7 +35,7 @@ In Rust, `with_spider_cloud("key")` is the short form for `proxy` mode.
 
 In Rust, `with_return_formats` keeps several formats of each page, and `page.get_content_for("markdown")` returns one of them.
 
-Pages that only the Rust crate's `sitemap` feature finds come through the proxy as HTML.
+Some paths do not use the API. In the Rust crate these are `crawl_raw_send`, the calls that ask for Chrome by name, and pages that only the `sitemap` feature finds. The calls that ask for Chrome by name can load pages from your own machine. A page served from the local cache comes back as HTML.
 
 ## Errors
 
