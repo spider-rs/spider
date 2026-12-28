@@ -11,7 +11,8 @@ cargo xtask crates                   publish the crates to crates.io and push th
 cargo xtask build TARGET...          build the Python and Node.js packages for these targets
 cargo xtask check DIR                check that DIR holds every package, built from this commit
 cargo xtask publish-pypi DIR         check, then upload the wheels
-cargo xtask publish-npm DIR CODE     check, then publish to npm with a two-factor code
+cargo xtask pack-npm DIR             check, then pack the npm packages
+cargo xtask publish-npm CODE         publish what was packed, with a two-factor code
 
 `build` writes to packages/dist, with a record of the source each file was built from.
 Copy packages/dist from every machine into one folder for `check`. Publish the crates
@@ -82,7 +83,8 @@ fn main() {
         ["build", targets @ ..] if !targets.is_empty() => packages::build(targets),
         ["check", dir] => packages::check(Path::new(dir)).map(drop),
         ["publish-pypi", dir] => packages::publish_pypi(Path::new(dir)),
-        ["publish-npm", dir, code] => packages::publish_npm(Path::new(dir), code),
+        ["pack-npm", dir] => packages::pack_npm(Path::new(dir)),
+        ["publish-npm", code] => packages::publish_npm(code),
         _ => {
             eprintln!("{USAGE}");
             exit(2)

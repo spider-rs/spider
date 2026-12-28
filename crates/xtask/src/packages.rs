@@ -529,45 +529,75 @@ fn send(name: &str, version: &str, file: &str, code: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn publish_npm(dir: &Path, code: &str) -> Result<()> {
+/// Where the packed npm packages wait for their upload.
+fn packed() -> PathBuf {
+    root().join("packages/dist/npm")
+}
+
+/// The npm packages of this version, and the file each one is packed in. The
+/// main package is last.
+fn npm_files(version: &str) -> Vec<(String, PathBuf)> {
+    let file = |name: &str| {
+        let name = name.trim_start_matches('@').replace('/', "-");
+        packed().join(format!("{name}-{version}.tgz"))
+    };
+    TARGETS
+        .iter()
+        .map(|t| format!("{NPM_ROOT}-{}", t.npm))
+        .chain([NPM_ROOT.to_string()])
+        .map(|name| (name.clone(), file(&name)))
+        .collect()
+}
+
+/// A code lasts about 30 seconds, so this runs before anyone asks for one.
+pub fn pack_npm(dir: &Path) -> Result<()> {
     let (version, _) = check(dir)?;
-    need_the_crate(&version)?;
-    let packed = root().join("packages/dist/npm");
-    fs::create_dir_all(&packed)?;
+    fs::create_dir_all(packed())?;
     for name in GENERATED {
         fs::copy(dir.join(name), node().join(name))?;
     }
-    // A code lasts about 30 seconds, so pack everything before the first upload.
-    let pack = |folder: &Path| -> Result<String> {
-        let args = [
-            "pack",
-            "--ignore-scripts",
-            "--pack-destination",
-            text(&packed)?,
-        ];
-        let printed = output(&mut command(folder, "npm", &args))?;
-        let file = printed.lines().last().ok_or("npm pack printed no file")?;
-        Ok(text(&packed.join(file))?.to_string())
-    };
-    let mut platforms = vec![];
+    let mut folders = vec![];
     for target in &TARGETS {
         let folder = node().join("npm").join(target.npm);
         let library = format!("spider-rs.{}.node", target.npm);
         fs::copy(dir.join(&library), folder.join(&library))?;
-        platforms.push((format!("{NPM_ROOT}-{}", target.npm), pack(&folder)?));
+        folders.push(folder);
     }
-    let main = pack(&node())?;
+    folders.push(node());
+    for (folder, (name, file)) in folders.iter().zip(npm_files(&version)) {
+        let to = packed();
+        let args = ["pack", "--ignore-scripts", "--pack-destination", text(&to)?];
+        output(&mut command(folder, "npm", &args))?;
+        if !file.exists() {
+            return Err(format!("npm did not write {}", file.display()).into());
+        }
+        println!("packed {name} {version}");
+    }
+    Ok(())
+}
+
+pub fn publish_npm(code: &str) -> Result<()> {
+    let version = toml_version(&root().join("Cargo.toml"))?;
+    let files = npm_files(&version);
+    if let Some((_, file)) = files.iter().find(|(_, file)| !file.exists()) {
+        return Err(format!("run pack-npm first: there is no {}", file.display()).into());
+    }
+    need_the_crate(&version)?;
+    let (main, platforms) = files.split_last().ok_or("there are no packages")?;
+    let upload = |(name, file): &(String, PathBuf)| -> std::result::Result<(), String> {
+        text(file)
+            .and_then(|path| send(name, &version, path, code))
+            .map_err(|e| e.to_string())
+    };
     let failed: Vec<String> = std::thread::scope(|scope| {
-        let sends: Vec<_> = platforms
+        let uploads: Vec<_> = platforms
             .iter()
-            .map(|(name, file)| {
-                scope.spawn(|| send(name, &version, file, code).map_err(|e| e.to_string()))
-            })
+            .map(|package| scope.spawn(|| upload(package)))
             .collect();
-        sends
+        uploads
             .into_iter()
-            .filter_map(|s| {
-                s.join()
+            .filter_map(|u| {
+                u.join()
                     .unwrap_or_else(|_| Err("an upload stopped".into()))
                     .err()
             })
@@ -577,7 +607,7 @@ pub fn publish_npm(dir: &Path, code: &str) -> Result<()> {
         return Err(format!("run it again with a new code:\n  {}", failed.join("\n  ")).into());
     }
     // Last, so that an install never finds the package without its binaries.
-    send(NPM_ROOT, &version, &main, code)
+    upload(main).map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -601,6 +631,15 @@ mod tests {
         );
         assert_eq!(binary_kind(b"MZ"), None);
         assert_eq!(binary_kind(b"text"), None);
+    }
+
+    #[test]
+    fn the_main_npm_package_is_last() {
+        let files = npm_files("1.2.3");
+        let end = |i: usize| files[i].1.file_name().unwrap().to_str().unwrap();
+        assert_eq!(files.len(), 8);
+        assert_eq!(end(0), "spider-rs-spider-rs-darwin-arm64-1.2.3.tgz");
+        assert_eq!(end(7), "spider-rs-spider-rs-1.2.3.tgz");
     }
 
     #[test]
