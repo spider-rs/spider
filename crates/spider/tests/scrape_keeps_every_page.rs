@@ -11,9 +11,11 @@ use tokio::net::TcpListener;
 async fn serve(leaves: usize) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
+    let base = url.clone();
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
+            let base = base.clone();
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
                 let n = socket.read(&mut buf).await.unwrap_or(0);
@@ -24,7 +26,13 @@ async fn serve(leaves: usize) -> String {
                 } else {
                     String::new()
                 };
-                let body = format!("<html><body><p>page</p>{links}</body></html>");
+                let mut body = format!("<html><body><p>page</p>{links}</body></html>");
+                if buf[..n].starts_with(b"GET /sitemap.xml ") {
+                    let urls: String = (0..leaves)
+                        .map(|i| format!("<url><loc>{base}{i}</loc></url>"))
+                        .collect();
+                    body = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">{urls}</urlset>");
+                }
                 let _ = socket
                     .write_all(
                         format!(
@@ -100,4 +108,24 @@ async fn a_reader_ends_with_its_website_and_never_slows_the_crawl() {
         count += 1;
     }
     assert_eq!(count, 51);
+}
+
+#[cfg(feature = "sitemap")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sitemap_crawl_gives_every_page() {
+    let url = serve(40).await;
+
+    let mut website = Website::new(&url);
+    website.scrape_sitemap().await;
+    assert!(website.get_pages().map_or(0, |p| p.len()) >= 40);
+
+    let mut website = Website::new(&url);
+    let mut pages = website.subscribe_unbounded();
+    website.crawl_sitemap().await;
+    website.unsubscribe();
+    let mut urls = std::collections::HashSet::new();
+    while let Some(page) = pages.recv().await {
+        urls.insert(page.get_url().to_string());
+    }
+    assert!(urls.len() >= 40, "{}", urls.len());
 }
