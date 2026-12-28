@@ -47,7 +47,7 @@ TARGETS = {
 # The oldest glibc the Linux builds support.
 GLIBC = "2.28"
 # What the packages are built from. Other files can change after a build.
-SOURCE = ["Cargo.toml", "spider", "spider_agent", "spider_agent_html", "spider_agent_types", "packages/node", "packages/python"]
+SOURCE = ["Cargo.toml", *(f"crates/spider{name}" for name in ("", "_agent", "_agent_html", "_agent_types")), "packages/node", "packages/python"]
 # The build rewrites these. Only the copy that is published has to be clean.
 GENERATED = [f"packages/node/{name}" for name in ("index.js", "index.d.ts", "package-lock.json")]
 
@@ -153,7 +153,7 @@ def check(files):
     """Return the version and the wheels, or stop with every problem found."""
     problems = []
     built_from = source()
-    version = toml_version(PACKAGES.parent / "spider/Cargo.toml")
+    version = toml_version(PACKAGES.parent / "Cargo.toml")
     root = json.loads((NODE / "package.json").read_text(encoding="utf-8"))
     versions = {
         "python/Cargo.toml": toml_version(PYTHON / "Cargo.toml"),

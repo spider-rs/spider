@@ -30,9 +30,9 @@ jobs:
           ref: ${{ env.TAG }}
       - name: Check the tag matches the crate version
         run: |
-          VERSION=$(grep '^version' spider/Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
+          VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
           if [ "v${VERSION}" != "$TAG" ]; then
-            echo "::error::tag $TAG does not match spider/Cargo.toml version $VERSION"
+            echo "::error::tag $TAG does not match the Cargo.toml version $VERSION"
             exit 1
           fi
       - name: Generate release notes

@@ -1,18 +1,17 @@
 [package]
 name = "spider_cli"
-version = "2.55.0"
-authors = ["j-mendez <jeff@spider.cloud>"]
+version.workspace = true
+authors.workspace = true
 description = "The fastest web crawler CLI written in Rust."
-repository = "https://github.com/spider-rs/spider"
+repository.workspace = true
 readme = "README.md"
 keywords = ["crawler", "spider", "spider_cli"]
 categories = ["web-programming", "command-line-utilities"]
-license = "MIT"
+license.workspace = true
 documentation = "https://docs.rs/spider"
-homepage = "https://spider.cloud/crates"
+homepage.workspace = true
 include = ["src/*", "LICENSE", "README.md"]
-edition = "2021"
-resolver = "2"
+edition.workspace = true
 
 [badges]
 maintenance = { status = "as-is" }
@@ -35,8 +34,7 @@ quote = "1"
 failure_derive = "0.1.8"
 
 [dependencies.spider]
-version = "2.55.0"
-path = "../spider"
+workspace = true
 features = ["tokio_io_std", "sync", "serde", "cookies"]
 
 [dependencies.spider_transformations]

@@ -141,7 +141,7 @@ spider crawl --url https://example.com --spider-cloud-browser
 
 ## Core Configuration
 
-`Configuration` in `spider/src/configuration.rs` — all fields have sensible defaults.
+`Configuration` in `crates/spider/src/configuration.rs` — all fields have sensible defaults.
 
 ### Builder Pattern
 
@@ -294,7 +294,7 @@ The `scripting` feature on `spider_agent` enables embedded **pure-Rust** Python 
 - Sandbox: `cap-std::fs::Dir` rooted at a per-call tmpdir; path escapes are structurally impossible. `agent.fetch(...)` (opt-in) reuses the shared reqwest client.
 - `RemoteMultimodalEngine::with_script_engine(Some(ScriptEngine::new(...)))` plugs it into the chrome action dispatcher.
 
-Example: `cargo run --example scripting --features scripting` (in `spider_agent/`). Details in `spider_agent/src/scripting/{mod,python,js,sandbox}.rs`.
+Example: `cargo run --example scripting --features scripting` (in `crates/spider_agent/`). Details in `crates/spider_agent/src/scripting/{mod,python,js,sandbox}.rs`.
 
 ### Advanced
 
@@ -304,7 +304,7 @@ Example: `cargo run --example scripting --features scripting` (in `spider_agent/
 
 ## Spider Agent
 
-AI-powered autonomous browsing agent. Located in `spider_agent/`.
+AI-powered autonomous browsing agent. Located in `crates/spider_agent/`.
 
 ### With Spider Cloud Tools
 
@@ -485,14 +485,14 @@ spider download --url https://example.com
 
 ## Key Architecture Notes
 
-- `spider/src/configuration.rs` — All config structs (`Configuration`, `SpiderCloudConfig`, `SpiderBrowserConfig`)
-- `spider/src/website.rs` — Core `Website` struct with crawl methods
-- `spider/src/page.rs` — `Page` struct (URL, HTML, status, headers, metadata)
-- `spider/src/features/` — Feature-gated modules (chrome, webdriver, openai, etc.)
-- `spider_agent/src/tools.rs` — Spider Cloud + Browser tool configs for agents
-- `spider_agent/src/agent.rs` — Agent builder
-- `spider_cli/src/main.rs` — CLI entry point and auth handling
-- `spider_cli/src/options/args.rs` — CLI flags
+- `crates/spider/src/configuration.rs` — All config structs (`Configuration`, `SpiderCloudConfig`, `SpiderBrowserConfig`)
+- `crates/spider/src/website.rs` — Core `Website` struct with crawl methods
+- `crates/spider/src/page.rs` — `Page` struct (URL, HTML, status, headers, metadata)
+- `crates/spider/src/features/` — Feature-gated modules (chrome, webdriver, openai, etc.)
+- `crates/spider_agent/src/tools.rs` — Spider Cloud + Browser tool configs for agents
+- `crates/spider_agent/src/agent.rs` — Agent builder
+- `crates/spider_cli/src/main.rs` — CLI entry point and auth handling
+- `crates/spider_cli/src/options/args.rs` — CLI flags
 
 ### Crate dependency order
 

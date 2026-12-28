@@ -1,16 +1,16 @@
 [package]
 name = "spider_agent"
-version = "2.55.0"
-authors = ["j-mendez <jeff@spider.cloud>"]
+version.workspace = true
+authors.workspace = true
 description = "A concurrent-safe multimodal agent for web automation and research."
-repository = "https://github.com/spider-rs/spider"
+repository.workspace = true
 readme = "README.md"
 keywords = ["agent", "llm", "automation", "web", "search"]
 categories = ["web-programming", "asynchronous"]
-license = "MIT"
+license.workspace = true
 documentation = "https://docs.rs/spider_agent"
-homepage = "https://spider.cloud/crates"
-edition = "2021"
+homepage.workspace = true
+edition.workspace = true
 
 [badges]
 maintenance = { status = "actively-developed" }
@@ -28,8 +28,8 @@ dashmap = "6"
 base64 = "0.22"
 
 # Extracted types and HTML processing
-spider_agent_types = { version = "2.55.0", path = "../spider_agent_types" }
-spider_agent_html = { version = "2.55.0", path = "../spider_agent_html" }
+spider_agent_types.workspace = true
+spider_agent_html.workspace = true
 
 # HTML processing (still needed for engine internals)
 lol_html = "2"

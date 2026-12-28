@@ -18,7 +18,7 @@ napi-derive = "2"
 num_cpus = "1"
 serde = "1"
 serde_json = "1"
-spider = { path = "../../spider", default-features = false, features = [
+spider = { path = "../../crates/spider", default-features = false, features = [
     "spider_cloud",
     "cron", 
     "regex", 

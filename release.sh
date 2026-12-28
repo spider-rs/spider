@@ -1,45 +1,32 @@
 #!/bin/sh
 set -e
 
-# ── Extract version from spider/Cargo.toml (the source of truth) ──
-VERSION=$(grep '^version' spider/Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
+# ── The version is in the root Cargo.toml, and every crate inherits it ──
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 if [ -z "$VERSION" ]; then
-  echo "ERROR: could not read version from spider/Cargo.toml"
+  echo "ERROR: could not read version from Cargo.toml"
   exit 1
 fi
+# The crates depend on each other at the same version.
+if grep '^spider.*path = "crates/' Cargo.toml | grep -vF "version = \"${VERSION}\""; then
+  echo "ERROR: set these [workspace.dependencies] to ${VERSION}"
+  exit 1
+fi
+for file in packages/python/Cargo.toml packages/python/pyproject.toml packages/node/Cargo.toml packages/node/package.json; do
+  if ! grep -qE "^ *\"?version\"?( =|:) \"${VERSION}\"" "$file"; then
+    echo "ERROR: ${file} is not at ${VERSION}"
+    exit 1
+  fi
+done
 echo "Publishing workspace at v${VERSION}"
 
-# ── Sync internal cross-crate dependency versions ──
-# spider_agent_html depends on spider_agent_types
-sed -i.bak "s/spider_agent_types = { version = \"[^\"]*\"/spider_agent_types = { version = \"${VERSION}\"/" spider_agent_html/Cargo.toml
-# spider_agent depends on spider_agent_types and spider_agent_html
-sed -i.bak "s/spider_agent_types = { version = \"[^\"]*\"/spider_agent_types = { version = \"${VERSION}\"/" spider_agent/Cargo.toml
-sed -i.bak "s/spider_agent_html = { version = \"[^\"]*\"/spider_agent_html = { version = \"${VERSION}\"/" spider_agent/Cargo.toml
-# Clean up sed backup files
-rm -f spider_agent_html/Cargo.toml.bak spider_agent/Cargo.toml.bak
-
-echo "Internal deps synced to v${VERSION}"
-
-# ── Commit + push the sync before publishing ──
-# `cargo publish` (without --no-verify) refuses to package a crate whose
-# Cargo.toml has uncommitted changes. Stage only the two files we just
-# sed'd so unrelated working-tree changes don't get pulled into the sync
-# commit.
-if ! git diff --quiet -- spider_agent_html/Cargo.toml spider_agent/Cargo.toml; then
-  git add spider_agent_html/Cargo.toml spider_agent/Cargo.toml
-  git commit -m "chore(release): sync internal cross-crate deps to v${VERSION}"
-  git push
-fi
-
 # ── Publish in dependency order ──
-cd spider_agent_types && cargo publish; cd ../
-cd spider_agent_html && cargo publish; cd ../
-cd spider_agent && cargo publish; cd ../
-cd spider && cargo publish --no-verify; cd ../
-cd spider_cli && cargo publish --no-verify; cd ../
-cd spider_utils && cargo publish --no-verify; cd ../
-cd spider_worker && cargo publish --no-verify; cd ../
-cd spider_mcp && cargo publish --no-verify; cd ../
+for crate in spider_agent_types spider_agent_html spider_agent; do
+  cargo publish -p "$crate"
+done
+for crate in spider spider_cli spider_utils spider_worker spider_mcp; do
+  cargo publish --no-verify -p "$crate"
+done
 
 git push
 

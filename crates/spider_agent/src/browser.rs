@@ -731,7 +731,7 @@ mod tests {
     /// caller-supplied tab alone.
     ///
     /// Requires a live CDP endpoint, so it is gated on `CHROME_URL` (repo
-    /// precedent: `spider/tests/hedge_parallel_chrome_e2e.rs`).
+    /// precedent: `crates/spider/tests/hedge_parallel_chrome_e2e.rs`).
     #[tokio::test]
     async fn clone_page_context_closes_its_tab_on_drop() {
         let Ok(chrome_url) = std::env::var("CHROME_URL") else {

@@ -1,16 +1,22 @@
 [workspace]
-members = [
-    "spider",
-    "spider_worker",
-    "spider_cli",
-    "spider_utils",
-    "spider_agent",
-    "spider_agent_types",
-    "spider_agent_html",
-    "spider_mcp",
-    # internal
-    "examples",
-    "benches"]
+members = ["crates/*", "examples", "benches"]
 # Built on their own: they need Python or Node, and other features.
 exclude = ["packages"]
 resolver = "2"
+
+# Every crate has this version. The Python and Node.js packages use it too.
+[workspace.package]
+version = "2.55.0"
+authors = ["j-mendez <jeff@spider.cloud>"]
+repository = "https://github.com/spider-rs/spider"
+homepage = "https://spider.cloud/crates"
+license = "MIT"
+edition = "2021"
+
+# Keep these at the version above.
+[workspace.dependencies]
+spider = { version = "2.55.0", path = "crates/spider" }
+spider_agent = { version = "2.55.0", path = "crates/spider_agent", default-features = false }
+spider_agent_html = { version = "2.55.0", path = "crates/spider_agent_html" }
+spider_agent_types = { version = "2.55.0", path = "crates/spider_agent_types" }
+spider_utils = { version = "2.55.0", path = "crates/spider_utils" }

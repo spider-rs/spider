@@ -1,16 +1,16 @@
 [package]
 name = "spider_agent_types"
-version = "2.55.0"
-authors = ["j-mendez <jeff@spider.cloud>"]
+version.workspace = true
+authors.workspace = true
 description = "Pure data types and constants for spider_agent automation. Zero heavy dependencies."
-repository = "https://github.com/spider-rs/spider"
+repository.workspace = true
 readme = "README.md"
 keywords = ["agent", "llm", "automation", "web", "types"]
 categories = ["web-programming", "data-structures"]
-license = "MIT"
+license.workspace = true
 documentation = "https://docs.rs/spider_agent_types"
-homepage = "https://spider.cloud/crates"
-edition = "2021"
+homepage.workspace = true
+edition.workspace = true
 
 [badges]
 maintenance = { status = "actively-developed" }

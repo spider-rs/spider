@@ -1,16 +1,16 @@
 [package]
 name = "spider_utils"
-version = "2.55.0"
-authors = ["j-mendez <jeff@spider.cloud>"]
+version.workspace = true
+authors.workspace = true
 description = "Utilities to use for Spider Web Crawler."
-repository = "https://github.com/spider-rs/spider"
+repository.workspace = true
 readme = "README.md"
 keywords = ["crawler", "spider"]
 categories = ["web-programming", "command-line-utilities"]
-license = "MIT"
+license.workspace = true
 documentation = "https://docs.rs/spider_utils"
-homepage = "https://spider.cloud/crates"
-edition = "2021"
+homepage.workspace = true
+edition.workspace = true
 
 [dependencies]
 indexmap = { version = "2", optional = true }

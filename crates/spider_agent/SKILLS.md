@@ -34,7 +34,7 @@ spider_skills (v0.1.7)              spider_agent
 | `agent_full` | spider | Everything including skills |
 
 ```toml
-# In spider/Cargo.toml — enable skills
+# In crates/spider/Cargo.toml — enable skills
 spider = { version = "2", features = ["agent_skills"] }
 
 # Or with S3 loading

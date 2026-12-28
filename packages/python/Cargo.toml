@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 [dependencies]
 indexmap = "2"
 num_cpus = "1"
-spider = { path = "../../spider", features = ["spider_cloud", "cron", "regex", "cookies", "socks", "chrome", "control", "smart", "chrome_intercept", "cache", "serde", "openai", "headers" ] }
+spider = { path = "../../crates/spider", features = ["spider_cloud", "cron", "regex", "cookies", "socks", "chrome", "control", "smart", "chrome_intercept", "cache", "serde", "openai", "headers" ] }
 pyo3 = { version = "0.23", features = ["extension-module", "serde", "abi3-py39"] }
 pyo3-async-runtimes = {  version = "0.23", features = ["attributes", "tokio-runtime"] }
 serde_json = "1"
