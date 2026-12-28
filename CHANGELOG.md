@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## v2.55.0
 
 1. fix(spider_cloud): the `Api`, `Smart` and `Fallback` modes now call the Spider Cloud API. Before this, `Smart` and `Fallback` only used the proxy, and `Api` fetched pages from your own machine. **These modes now use API credits, as their docs describe.** `Api` is the default mode of `spider_cli` when a key is set. `Proxy` mode and crawls with no Spider Cloud settings are unchanged.
 2. fix(spider_cloud): `with_return_format` and `with_return_formats` take effect in those three modes. Links are read from the HTML first, so a markdown crawl still follows them.
