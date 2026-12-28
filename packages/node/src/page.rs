@@ -1,4 +1,4 @@
-use napi;
+use napi::bindgen_prelude::Reference;
 
 /// a simple page object
 #[napi]
@@ -31,9 +31,11 @@ impl Page {
     }
   }
 
-  #[napi]
+  #[napi(ts_return_type = "Promise<this>")]
   /// get the page content
-  pub async unsafe fn fetch(&mut self) -> &Self {
+  // Returning `&Self` from an async method resolves with a stale handle, which
+  // can hang Node.js. A `Reference` stays valid across the await.
+  pub async unsafe fn fetch(&mut self, this: Reference<Page>) -> Reference<Page> {
     use spider::{
       lazy_static::lazy_static, reqwest::Client, reqwest_middleware::ClientWithMiddleware,
     };
@@ -54,7 +56,7 @@ impl Page {
       self.subdomains.unwrap_or_default(),
       self.tld.unwrap_or_default(),
     ));
-    self
+    this
   }
 
   #[napi]

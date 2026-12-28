@@ -80,7 +80,10 @@ def source(ignore=()):
     changed = git("status", "--porcelain", "--", *SOURCE, *(f":!{path}" for path in ignore)).decode()
     if changed:
         sys.exit("commit these changes first:\n" + changed)
-    return hashlib.sha256(git("ls-tree", "HEAD", *SOURCE)).hexdigest()
+    files = git("ls-tree", "-r", "HEAD", *SOURCE).splitlines()
+    # Tests are not part of a package, so a change to one needs no new build.
+    files = [f for f in files if not re.search(rb"\t(.*/)?(tests|__test__)/", f)]
+    return hashlib.sha256(b"\n".join(files)).hexdigest()
 
 
 def digest(path):

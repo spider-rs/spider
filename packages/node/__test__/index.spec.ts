@@ -106,6 +106,15 @@ test.serial('a single page', async (t) => {
   t.true(page.getBytes().length >= 100)
 })
 
+test.serial('fetch resolves with its own page', async (t) => {
+  const { url } = await serve(t)
+  for (let round = 0; round < 25; round++) {
+    const pages = Array.from({ length: 8 }, () => new Page(url))
+    const fetched = await Promise.all(pages.map((page) => page.fetch()))
+    t.true(fetched.every((page, i) => page === pages[i]))
+  }
+})
+
 test.serial('every callback has run when the crawl resolves', async (t) => {
   const { url } = await serve(t)
   const urls = new Set<string>()
@@ -133,7 +142,7 @@ test.serial('an error in a callback rejects the crawl', async (t) => {
 test.serial('proxy mode refuses a browser', async (t) => {
   const { url, seen } = await serve(t)
   const website = new Website(url).withSpiderCloud({ apiKey: 'k', mode: 'proxy' })
-  await t.throwsAsync(() => website.crawl(null, false, true), { message: /cannot run a browser/ })
+  await t.throwsAsync(() => website.crawl(undefined, false, true), { message: /cannot run a browser/ })
   await t.throwsAsync(() => website.crawlSmart(), { message: /cannot run a browser/ })
   await t.throwsAsync(() => website.runCron(), { message: /cannot run a browser/ })
   t.is((await seen('site')).length, 0)
