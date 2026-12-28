@@ -1,7 +1,7 @@
+use crate::BUFFER;
 use crate::NPage;
 use crate::NWebsite;
 use crate::website::queue;
-use crate::BUFFER;
 
 #[napi]
 /// crawl a website using HTTP gathering all links and html.

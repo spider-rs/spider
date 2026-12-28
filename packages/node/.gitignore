@@ -4,3 +4,6 @@ node_modules
 *.tgz
 /artifacts
 /storage
+# Generated from the Rust code by `npm run build`
+/index.js
+/index.d.ts

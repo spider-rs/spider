@@ -35,24 +35,8 @@
   "homepage": "https://spider.cloud/github",
   "devDependencies": {
     "@napi-rs/cli": "^2.18.4",
-    "@swc-node/register": "^1.10.9",
-    "@swc/core": "^1.7.0",
     "@types/node": "^20.14.5",
-    "ava": "^6.1.3",
     "typescript": "^5.4.5"
-  },
-  "ava": {
-    "require": [
-      "@swc-node/register"
-    ],
-    "extensions": [
-      "ts"
-    ],
-    "timeout": "5m",
-    "workerThreads": false,
-    "environmentVariables": {
-      "TS_NODE_PROJECT": "./tsconfig.json"
-    }
   },
   "engines": {
     "node": ">= 18"
@@ -60,7 +44,7 @@
   "scripts": {
     "build": "napi build --platform --release",
     "build:debug": "napi build --platform",
-    "test": "ava"
+    "test": "cargo test"
   },
   "description": "Crawl and scrape the web from Node.js, on your own machine or on Spider Cloud.",
   "files": [

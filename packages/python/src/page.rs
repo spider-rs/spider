@@ -66,8 +66,8 @@ impl Page {
   /// get the page content
   pub fn fetch(mut slf: PyRefMut<'_, Self>) -> PyRefMut<'_, Self> {
     use spider::{
-      lazy_static::lazy_static, reqwest::Client, reqwest_middleware::ClientWithMiddleware,
-      reqwest_middleware::ClientBuilder,
+      lazy_static::lazy_static, reqwest::Client, reqwest_middleware::ClientBuilder,
+      reqwest_middleware::ClientWithMiddleware,
     };
     lazy_static! {
       /// top level single page client to re-use.

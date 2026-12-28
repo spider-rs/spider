@@ -502,7 +502,7 @@ spider download --url https://example.com
 
 ```bash
 # Release script publishes in dependency order (--no-verify for cli/utils/worker)
-./release.sh
+cargo xtask crates
 ```
 
 ---

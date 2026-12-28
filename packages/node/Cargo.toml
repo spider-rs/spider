@@ -8,6 +8,9 @@ publish = false
 
 [lib]
 crate-type = ["cdylib"]
+# Only Node.js can load it, so the tests are in tests/.
+test = false
+doctest = false
 
 [dependencies]
 openssl = { version = "0.10", optional = true }
@@ -48,6 +51,9 @@ spider_scraper = "0.1"
 [features]
 default = []
 vendored-openssl = ["openssl/vendored"]
+
+[dev-dependencies]
+serde_json = "1"
 
 [build-dependencies]
 napi-build = "2"

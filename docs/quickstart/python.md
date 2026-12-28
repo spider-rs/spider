@@ -23,3 +23,36 @@ website.with_spider_cloud(return_format="markdown")
 ```
 
 Pages that need JavaScript render in your own Chrome when you pass `headless=True` to `crawl`.
+
+## More examples
+
+Set a header and skip part of a site. Every `with_` method returns the website:
+
+```python
+website = (
+    Website("https://example.com")
+    .with_user_agent("my-crawler")
+    .with_headers({"authorization": "token"})
+    .with_blacklist_url(["/private"])
+)
+website.crawl()
+```
+
+Subscribe to pages while a crawl runs:
+
+```python
+website.subscribe(lambda page, _id: print(page.url, page.status_code))
+website.crawl()
+```
+
+Save a screenshot of each page. This needs Chrome:
+
+```python
+website.with_screenshot({
+    "params": {"cdp_params": None, "full_page": True, "omit_background": False},
+    "bytes": False,
+    "save": True,
+    "output_dir": None,
+})
+website.crawl(headless=True)
+```

@@ -1,7 +1,7 @@
 name: Release
 
-# Every version tag gets a GitHub release. release.sh pushes the tag after
-# `cargo publish`; workflow_dispatch backfills a release for an existing tag.
+# Every version tag gets a GitHub release. `cargo xtask crates` pushes the tag
+# after it publishes; workflow_dispatch backfills a release for an existing tag.
 on:
   push:
     tags:

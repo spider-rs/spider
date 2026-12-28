@@ -5,9 +5,11 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use pyo3_async_runtimes::tokio::get_runtime;
 use spider::compact_str::CompactString;
-use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
-use spider::tokio::sync::broadcast::Receiver;
+use spider::configuration::{
+  SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector,
+};
 use spider::tokio::sync::broadcast::error::{RecvError, TryRecvError};
+use spider::tokio::sync::broadcast::Receiver;
 use spider::tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use spider::tokio::sync::oneshot;
 use spider::tokio::task::JoinHandle;

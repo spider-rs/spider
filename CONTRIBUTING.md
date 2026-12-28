@@ -50,7 +50,7 @@ examples/              73 runnable examples covering most features
 benches/               Criterion benchmarks
 ```
 
-Every crate takes its version from `[workspace.package]` in the root `Cargo.toml`. For a new version, change it there, in `[workspace.dependencies]` below it, and in `packages/`. `release.sh` stops when they differ.
+Every crate takes its version from `[workspace.package]` in the root `Cargo.toml`. For a new version, change it there, in `[workspace.dependencies]` below it, and in `packages/`. `cargo xtask crates` publishes the crates and stops when a version differs. `cargo xtask` lists the commands that build and publish the Python and Node.js packages.
 
 ## How to Contribute
 
@@ -110,6 +110,10 @@ cargo test -p spider_cli
 # Run tests with a specific feature
 cargo test --features chrome
 cargo test --features cache
+
+# Test the Python and Node.js packages
+(cd packages/python && cargo test)
+(cd packages/node && npm install && npm run build:debug && cargo test)
 
 # Run benchmarks
 cargo bench

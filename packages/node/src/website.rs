@@ -1,19 +1,21 @@
-use crate::conversions::{object_to_u8, ObjectConvert};
-use crate::{NPage, BUFFER};
-use indexmap::IndexMap;
+use crate::conversions::{ObjectConvert, object_to_u8};
+use crate::{BUFFER, NPage};
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use indexmap::IndexMap;
 use napi::bindgen_prelude::{FromNapiValue, Object};
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi::tokio::task::JoinHandle;
 use napi::{Env, JsUnknown};
+use spider::compact_str::CompactString;
+use spider::configuration::{
+  SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector,
+};
 use spider::tokio::sync::broadcast::{
   Receiver,
   error::{RecvError, TryRecvError},
 };
-use spider::tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use spider::tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use spider::tokio::sync::oneshot;
-use spider::compact_str::CompactString;
-use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
 use spider::{configuration::RedirectPolicy, utils::shutdown};
 use std::future::Future;
 use std::time::Duration;
@@ -101,7 +103,10 @@ fn listen(
 struct Ignored;
 
 impl FromNapiValue for Ignored {
-  unsafe fn from_napi_value(_: napi::sys::napi_env, _: napi::sys::napi_value) -> napi::Result<Self> {
+  unsafe fn from_napi_value(
+    _: napi::sys::napi_env,
+    _: napi::sys::napi_value,
+  ) -> napi::Result<Self> {
     Ok(Ignored)
   }
 }
@@ -265,11 +270,7 @@ impl Website {
 
         spider::tokio::fs::create_dir_all(&base_dir).await?;
 
-        if !p.contains(".") {
-          p + ".jsonl"
-        } else {
-          p
-        }
+        if !p.contains(".") { p + ".jsonl" } else { p }
       }
       _ => {
         spider::tokio::fs::create_dir_all("./storage").await?;
@@ -298,10 +299,7 @@ impl Website {
 
   #[napi]
   /// subscribe and add an event listener.
-  pub fn subscribe(
-    &mut self,
-    on_page_event: ThreadsafeFunction<NPage>,
-  ) -> u32 {
+  pub fn subscribe(&mut self, on_page_event: ThreadsafeFunction<NPage>) -> u32 {
     let pages = self.inner.subscribe(*BUFFER / 2);
     let handle = listen(pages, self.raw_content, on_page_event);
 

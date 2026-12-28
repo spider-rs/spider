@@ -14,6 +14,9 @@ pub mod shortcut;
 pub mod utils;
 pub mod website;
 
+#[cfg(test)]
+mod tests;
+
 pub use npage::{new_page, page_title, NPage};
 pub use nwebsite::NWebsite;
 pub use page::Page;

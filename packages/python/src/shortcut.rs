@@ -1,6 +1,6 @@
 use crate::new_page;
-use crate::NWebsite;
 use crate::website::queue;
+use crate::NWebsite;
 use crate::BUFFER;
 
 // base website crawl

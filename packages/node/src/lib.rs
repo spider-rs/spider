@@ -14,7 +14,7 @@ pub mod page;
 pub mod shortcut;
 pub mod website;
 
-pub use npage::{page_title, NPage};
+pub use npage::{NPage, page_title};
 pub use nwebsite::NWebsite;
 pub use page::Page;
 pub use shortcut::crawl;

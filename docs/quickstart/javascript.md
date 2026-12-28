@@ -23,3 +23,36 @@ website.withSpiderCloud({ returnFormat: 'markdown' })
 ```
 
 Pages that need JavaScript render in your own Chrome when the third argument of `crawl` is `true`.
+
+## More examples
+
+Subscribe to pages while a crawl runs:
+
+```js
+const id = website.subscribe((_err, page) => console.log(page.url, website.size))
+await website.crawl()
+website.unsubscribe(id)
+```
+
+Crawl on a schedule:
+
+```js
+const website = new Website('https://example.com').withCron('1/5 * * * * *').build()
+const job = await website.runCron((_err, page) => console.log(page.url))
+setTimeout(() => job.stop(), 40000)
+```
+
+Ask an OpenAI model to act on the page, then save a screenshot. This needs Chrome and `OPENAI_API_KEY`:
+
+```js
+const website = new Website('https://example.com')
+  .withBudget({ '*': 1 })
+  .withOpenai({ model: 'gpt-4o', prompt: 'Search for movies', max_tokens: 100 })
+  .withScreenshot({
+    params: { cdp_params: null, full_page: true, omit_background: false },
+    bytes: false,
+    save: true,
+    output_dir: null,
+  })
+await website.crawl((_err, page) => console.log(page.content), false, true)
+```

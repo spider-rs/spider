@@ -6,7 +6,6 @@ target
 _temp_spider_downloads
 storage
 http-cacache
-release.sh
 spider_transformations/example.pdf
 spider_fingerprint/notes.txt
 result

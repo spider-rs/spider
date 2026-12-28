@@ -29,7 +29,7 @@ website.with_spider_cloud(return_format="markdown")
 ```sh
 pip install maturin
 maturin develop
-python -m unittest discover tests
+cargo test
 ```
 
 ## License
