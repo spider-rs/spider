@@ -190,7 +190,10 @@ fn stop_ends_a_crawl_from_its_callback() {
           *calls
         };
         if count == 20 {
-          assert!(own.bind(page.py()).call_method0("stop")?.extract::<bool>()?);
+          assert!(own
+            .bind(page.py())
+            .call_method0("stop")?
+            .extract::<bool>()?);
         }
         Ok(())
       });

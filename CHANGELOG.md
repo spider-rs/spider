@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+1. fix(python): `website.stop()` works from the function you pass to `crawl`, `crawl_smart` or `scrape`. Before this it raised `RuntimeError: Already borrowed` and the crawl went on.
+
 ## v2.55.1
 
 1. feat(website): `Website::subscribe_unbounded()` gives a reader every page of a crawl, however slowly it reads. `subscribe` still keeps a fixed number of pages and drops the oldest when a reader falls behind.
