@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::Mutex;
 use test_server::{PAGES, Server};
 
 #[path = "../../test_server.rs"]
@@ -17,6 +18,9 @@ const PAGES = 8
 
 /// Run a script against a new server. `key` is the Spider Cloud key in its environment.
 fn node(key: Option<&str>, script: &str) -> Server {
+  // One at a time: together, the servers can run out of open files.
+  static TURN: Mutex<()> = Mutex::new(());
+  let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
   let server = Server::start();
   let mut cmd = Command::new("node");
   cmd
