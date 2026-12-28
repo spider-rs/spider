@@ -1111,7 +1111,7 @@ fn push_page_capped(pages: &mut Vec<Page>, page: Page) {
 
 /// The Spider Cloud proxy with its key. `None` when the address or the key
 /// cannot be used in a request.
-#[cfg(feature = "spider_cloud")]
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
 fn spider_cloud_proxy(
     config: &crate::configuration::SpiderCloudConfig,
 ) -> Option<crate::client::Proxy> {
@@ -1123,7 +1123,7 @@ fn spider_cloud_proxy(
 
 /// A proxy that refuses every connection. It stands in for a Spider Cloud
 /// proxy that cannot be used, so no request leaves from this machine.
-#[cfg(feature = "spider_cloud")]
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
 fn closed_proxy() -> crate::client::Proxy {
     log::error!("the Spider Cloud API key or proxy address is not valid, so requests will fail");
     crate::client::Proxy::all("http://127.0.0.1:0").expect("a valid proxy address")
