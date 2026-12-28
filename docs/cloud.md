@@ -27,6 +27,8 @@ A page counts as blocked on status 403, 429 or 5xx. `smart` also checks for an e
 
 Set a page limit while you try things out. It caps the pages of a cloud crawl as it does a local one.
 
+`proxy` mode cannot run a browser. Python and Node.js refuse to start one in that mode. In Rust, a browser started in `proxy` mode loads pages from your own machine.
+
 In Rust, `with_spider_cloud("key")` is the short form for `proxy` mode.
 
 ## Return formats
@@ -45,7 +47,9 @@ If Spider Cloud refuses the key, or the account has no credits left, the crawl s
 - Node.js rejects the promise.
 - Rust returns the reason from `website.get_spider_cloud_error()`.
 
-A background crawl cannot raise. Read `spider_cloud_error` in Python or `spiderCloudError` in Node.js.
+In `proxy` mode a refused key does not raise. Each page fails instead, so check `status_code`.
+
+A background crawl or a cron job cannot raise. A cron job tries again at its next run. Read `spider_cloud_error` in Python or `spiderCloudError` in Node.js.
 
 ## Which package to use
 

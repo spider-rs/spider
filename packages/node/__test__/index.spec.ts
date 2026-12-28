@@ -106,6 +106,39 @@ test.serial('a single page', async (t) => {
   t.true(page.getBytes().length >= 100)
 })
 
+test.serial('every callback has run when the crawl resolves', async (t) => {
+  const { url } = await serve(t)
+  const urls = new Set<string>()
+  await new Website(`${url}/many`).crawl((_err: Error | null, page: NPage) => {
+    // Slower than the crawl, so calls queue up.
+    const end = performance.now() + 1
+    while (performance.now() < end);
+    urls.add(page.url)
+  })
+  t.is(urls.size, 1501)
+  t.is((await crawl(`${url}/many`)).pages.length, 1501)
+})
+
+test.serial('an error in a callback rejects the crawl', async (t) => {
+  const { url } = await serve(t)
+  let calls = 0
+  const crawled = new Website(url).crawl(() => {
+    calls += 1
+    throw new Error('from the callback')
+  })
+  await t.throwsAsync(crawled, { message: /from the callback/ })
+  t.is(calls, PAGES)
+})
+
+test.serial('proxy mode refuses a browser', async (t) => {
+  const { url, seen } = await serve(t)
+  const website = new Website(url).withSpiderCloud({ apiKey: 'k', mode: 'proxy' })
+  await t.throwsAsync(() => website.crawl(null, false, true), { message: /cannot run a browser/ })
+  await t.throwsAsync(() => website.crawlSmart(), { message: /cannot run a browser/ })
+  await t.throwsAsync(() => website.runCron(), { message: /cannot run a browser/ })
+  t.is((await seen('site')).length, 0)
+})
+
 test.serial('raw content and export', async (t) => {
   const { url } = await serve(t)
   const website = new Website(url, true)

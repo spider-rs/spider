@@ -3767,6 +3767,7 @@ dependencies = [
 name = "spider-rs_spider-rs"
 version = "2.55.0"
 dependencies = [
+ "futures-util",
  "indexmap",
  "napi",
  "napi-build",

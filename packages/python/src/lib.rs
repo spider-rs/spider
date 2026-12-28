@@ -36,6 +36,9 @@ fn spider_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_function(wrap_pyfunction!(crawl, m)?)?;
   m.add_class::<Website>()?;
   m.add_class::<Page>()?;
+  m.add_class::<NPage>()?;
+  m.add_class::<NWebsite>()?;
+  m.add_class::<website::Cron>()?;
 
   Ok(())
 }

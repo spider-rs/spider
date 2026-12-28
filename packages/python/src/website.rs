@@ -3,43 +3,127 @@ use indexmap::IndexMap;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use pyo3_async_runtimes::tokio::get_runtime;
 use spider::compact_str::CompactString;
-use spider::configuration::{SpiderCloudConfig, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
+use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
 use spider::tokio::sync::broadcast::Receiver;
 use spider::tokio::sync::broadcast::error::{RecvError, TryRecvError};
+use spider::tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use spider::tokio::sync::oneshot;
 use spider::tokio::task::JoinHandle;
 use spider::utils::shutdown;
 use std::future::Future;
 use std::time::Duration;
 
-/// Run a crawl and hand over each page as it arrives. Returns once the crawl
-/// is done and every page it sent was handed over.
+/// Move pages to a queue with no limit, so a slow callback never loses one.
+/// The queue ends when the crawl's channel closes, or once `done` resolves and
+/// every page already sent has been moved.
+pub fn queue(
+  mut pages: Receiver<spider::page::Page>,
+  done: impl Future<Output = ()> + Send + 'static,
+) -> UnboundedReceiver<spider::page::Page> {
+  let (tx, rx) = unbounded_channel();
+
+  get_runtime().spawn(async move {
+    spider::tokio::pin!(done);
+
+    loop {
+      let page = spider::tokio::select! {
+        biased;
+        page = pages.recv() => page,
+        _ = &mut done => break,
+      };
+      match page {
+        Ok(page) => {
+          if tx.send(page).is_err() {
+            return;
+          }
+        }
+        Err(RecvError::Lagged(_)) => continue,
+        Err(RecvError::Closed) => return,
+      }
+    }
+
+    loop {
+      match pages.try_recv() {
+        Ok(page) => {
+          if tx.send(page).is_err() {
+            return;
+          }
+        }
+        Err(TryRecvError::Lagged(_)) => continue,
+        Err(_) => return,
+      }
+    }
+  });
+
+  rx
+}
+
+/// Call back with a page. The crawl goes on after an exception, so print it.
+fn call_back(callback: &PyObject, page: NPage, with_id: bool) {
+  Python::with_gil(|py| {
+    let result = if with_id {
+      callback.call(py, (page, 0), None)
+    } else {
+      callback.call(py, (page,), None)
+    };
+    if let Err(e) = result {
+      e.write_unraisable(py, None);
+    }
+  });
+}
+
+/// Call back with each page of a crawl that runs elsewhere.
+fn listen(
+  pages: Receiver<spider::page::Page>,
+  raw_content: bool,
+  callback: PyObject,
+  with_id: bool,
+) -> JoinHandle<()> {
+  let mut pages = queue(pages, std::future::pending());
+
+  get_runtime().spawn(async move {
+    while let Some(res) = pages.recv().await {
+      call_back(&callback, new_page(&res, raw_content), with_id);
+    }
+  })
+}
+
+/// Run a crawl and call back with each page. Returns once the crawl is done
+/// and the callback has had every page. Call it without the GIL.
 async fn deliver(
   crawl: impl Future<Output = ()>,
-  mut pages: Receiver<spider::page::Page>,
-  mut on_page: impl FnMut(spider::page::Page),
+  pages: Receiver<spider::page::Page>,
+  raw_content: bool,
+  callback: &PyObject,
 ) {
-  spider::tokio::pin!(crawl);
+  let (done, is_done) = oneshot::channel::<()>();
+  let mut pages = queue(pages, async {
+    let _ = is_done.await;
+  });
 
-  loop {
-    spider::tokio::select! {
-      biased;
-      result = pages.recv() => match result {
-        Ok(page) => on_page(page),
-        Err(RecvError::Lagged(_)) => continue,
-        // No sender is left, so only the crawl itself remains.
-        Err(RecvError::Closed) => return crawl.await,
-      },
-      _ = &mut crawl => break,
+  spider::tokio::join!(
+    async move {
+      crawl.await;
+      drop(done);
+    },
+    async {
+      while let Some(res) = pages.recv().await {
+        call_back(callback, new_page(&res, raw_content), false);
+      }
     }
-  }
+  );
+}
 
-  loop {
-    match pages.try_recv() {
-      Ok(page) => on_page(page),
-      Err(TryRecvError::Lagged(_)) => continue,
-      Err(_) => return,
-    }
+/// Refuse to start a browser in `proxy` mode. It would not use the proxy, so
+/// pages would load from this machine.
+fn check_browser(website: &spider::website::Website) -> PyResult<()> {
+  match website.configuration.spider_cloud.as_ref() {
+    Some(c) if c.mode == SpiderCloudMode::Proxy => Err(PyValueError::new_err(
+      "mode=\"proxy\" cannot run a browser. Use mode=\"smart\" or mode=\"api\", or crawl without headless.",
+    )),
+    _ => Ok(()),
   }
 }
 
@@ -88,17 +172,8 @@ impl Website {
 
   /// subscribe and add an event listener.
   pub fn subscribe(mut slf: PyRefMut<'_, Self>, on_page_event: PyObject) -> u32 {
-    let mut rx2 = slf.inner.subscribe(*BUFFER / 2);
-    let raw_content = slf.raw_content;
-
-    let handle = pyo3_async_runtimes::tokio::get_runtime().spawn(async move {
-      while let Ok(res) = rx2.recv().await {
-        let page = new_page(&res, raw_content);
-        Python::with_gil(|py| {
-          let _ = on_page_event.call(py, (page, 0), None);
-        });
-      }
-    });
+    let pages = slf.inner.subscribe(*BUFFER / 2);
+    let handle = listen(pages, slf.raw_content, on_page_event, true);
 
     // always return the highest value as the next id.
     let id = match slf.subscription_handles.last() {
@@ -189,6 +264,11 @@ impl Website {
     // only run in background if on_page_event is handled for streaming.
     let background = background.is_some() && background.unwrap_or_default();
     let headless = headless.is_some() && headless.unwrap_or_default();
+
+    if headless {
+      check_browser(&slf.inner)?;
+    }
+
     let raw_content = slf.raw_content;
 
     if background {
@@ -199,17 +279,8 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = slf.inner.clone();
-          let mut rx2 = website.subscribe(*BUFFER / 2);
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
-
-          let handle = rt.spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              let page = new_page(&res, raw_content);
-              Python::with_gil(|py| {
-                let _ = callback.call(py, (page,), None);
-              });
-            }
-          });
+          let rt = get_runtime();
+          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback, false);
 
           let crawl_id = match slf.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -234,20 +305,18 @@ impl Website {
         } else {
           let rx2 = slf.inner.subscribe(*BUFFER / 2);
 
-          let py: Python<'_> = slf.py();
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
+          let py = slf.py();
+          let website = &mut slf.inner;
 
           let crawl = async {
             if headless {
-              slf.inner.crawl().await;
+              website.crawl().await;
             } else {
-              slf.inner.crawl_raw().await;
+              website.crawl_raw().await;
             }
           };
 
-          rt.block_on(deliver(crawl, rx2, |res| {
-            let _ = callback.call(py, (new_page(&res, raw_content),), None);
-          }));
+          py.allow_threads(|| get_runtime().block_on(deliver(crawl, rx2, raw_content, &callback)));
         }
       }
       _ => {
@@ -258,7 +327,7 @@ impl Website {
             Some(handle) => handle.0 + 1,
             _ => 0,
           };
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
+          let rt = get_runtime();
 
           let crawl_handle = rt.spawn(async move {
             if headless {
@@ -270,14 +339,18 @@ impl Website {
 
           slf.crawl_handles.insert(crawl_id, crawl_handle);
         } else {
-          let _ = pyo3_async_runtimes::tokio::get_runtime().block_on(async {
+          let py = slf.py();
+          let website = &mut slf.inner;
+
+          let crawl = async {
             if headless {
-              slf.inner.crawl().await;
+              website.crawl().await;
             } else {
-              slf.inner.crawl_raw().await;
+              website.crawl_raw().await;
             }
-            Ok::<(), ()>(())
-          });
+          };
+
+          py.allow_threads(|| get_runtime().block_on(crawl));
         }
       }
     };
@@ -295,6 +368,8 @@ impl Website {
     on_page_event: Option<PyObject>,
     background: Option<bool>,
   ) -> PyResult<()> {
+    check_browser(&slf.inner)?;
+
     // only run in background if on_page_event is handled for streaming.
     let background = background.is_some() && background.unwrap_or_default();
     let raw_content = slf.raw_content;
@@ -307,17 +382,8 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = slf.inner.clone();
-          let mut rx2 = website.subscribe(*BUFFER / 2);
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
-
-          let handle = rt.spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              let page = new_page(&res, raw_content);
-              Python::with_gil(|py| {
-                let _ = callback.call(py, (page,), None);
-              });
-            }
-          });
+          let rt = get_runtime();
+          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback, false);
 
           let crawl_id = match slf.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -338,22 +404,20 @@ impl Website {
         } else {
           let rx2 = slf.inner.subscribe(*BUFFER / 2);
 
-          let py: Python<'_> = slf.py();
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
+          let py = slf.py();
+          let website = &mut slf.inner;
 
           let crawl = async {
-            slf.inner.crawl_smart().await;
+            website.crawl_smart().await;
           };
 
-          rt.block_on(deliver(crawl, rx2, |res| {
-            let _ = callback.call(py, (new_page(&res, raw_content),), None);
-          }));
+          py.allow_threads(|| get_runtime().block_on(deliver(crawl, rx2, raw_content, &callback)));
         }
       }
       _ => {
         if background {
           let mut website = slf.inner.clone();
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
+          let rt = get_runtime();
 
           let crawl_id = match slf.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -366,10 +430,14 @@ impl Website {
 
           slf.crawl_handles.insert(crawl_id, crawl_handle);
         } else {
-          let _ = pyo3_async_runtimes::tokio::get_runtime().block_on(async {
-            slf.inner.crawl_smart().await;
-            Ok::<(), ()>(())
-          });
+          let py = slf.py();
+          let website = &mut slf.inner;
+
+          let crawl = async {
+            website.crawl_smart().await;
+          };
+
+          py.allow_threads(|| get_runtime().block_on(crawl));
         }
       }
     };
@@ -389,6 +457,11 @@ impl Website {
     headless: Option<bool>,
   ) -> PyResult<()> {
     let headless = headless.is_some() && headless.unwrap_or_default();
+
+    if headless {
+      check_browser(&slf.inner)?;
+    }
+
     let raw_content = slf.raw_content;
     let background = background.is_some() && background.unwrap_or_default();
 
@@ -400,19 +473,8 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = slf.inner.clone();
-          let mut rx2 = website.subscribe(*BUFFER / 2);
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
-
-          let handle = rt.spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              let page = new_page(&res, raw_content);
-
-              // todo: remove global lock page events
-              Python::with_gil(|py| {
-                let _ = callback.call(py, (page,), None);
-              });
-            }
-          });
+          let rt = get_runtime();
+          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback, false);
 
           let crawl_id = match slf.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -437,26 +499,24 @@ impl Website {
         } else {
           let rx2 = slf.inner.subscribe(*BUFFER / 2);
 
-          let py: Python<'_> = slf.py();
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
+          let py = slf.py();
+          let website = &mut slf.inner;
 
           let crawl = async {
             if headless {
-              slf.inner.scrape().await;
+              website.scrape().await;
             } else {
-              slf.inner.scrape_raw().await;
+              website.scrape_raw().await;
             }
           };
 
-          rt.block_on(deliver(crawl, rx2, |res| {
-            let _ = callback.call(py, (new_page(&res, raw_content),), None);
-          }));
+          py.allow_threads(|| get_runtime().block_on(deliver(crawl, rx2, raw_content, &callback)));
         }
       }
       _ => {
         if background {
           let mut website = slf.inner.clone();
-          let rt = pyo3_async_runtimes::tokio::get_runtime();
+          let rt = get_runtime();
 
           let crawl_id = match slf.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -473,14 +533,18 @@ impl Website {
 
           slf.crawl_handles.insert(crawl_id, crawl_handle);
         } else {
-          let _ = pyo3_async_runtimes::tokio::get_runtime().block_on(async {
+          let py = slf.py();
+          let website = &mut slf.inner;
+
+          let crawl = async {
             if headless {
-              slf.inner.scrape().await;
+              website.scrape().await;
             } else {
-              slf.inner.scrape_raw().await;
+              website.scrape_raw().await;
             }
-            Ok::<(), ()>(())
-          });
+          };
+
+          py.allow_threads(|| get_runtime().block_on(crawl));
         }
       }
     };
@@ -493,34 +557,25 @@ impl Website {
 
   /// run a cron job.
   #[pyo3(signature = (on_page_event=None))]
-  pub fn run_cron(mut slf: PyRefMut<'_, Self>, on_page_event: Option<PyObject>) -> Cron {
+  pub fn run_cron(mut slf: PyRefMut<'_, Self>, on_page_event: Option<PyObject>) -> PyResult<Cron> {
+    check_browser(&slf.inner)?;
+
     let cron_handle = match on_page_event {
       Some(callback) => {
-        let mut rx2 = slf.inner.subscribe(*BUFFER / 2);
-        let raw_content = slf.raw_content;
-        let rt = pyo3_async_runtimes::tokio::get_runtime();
-
-        let handler = rt.spawn(async move {
-          while let Ok(res) = rx2.recv().await {
-            Python::with_gil(|py| {
-              let _ = callback.call(py, (new_page(&res, raw_content),), None);
-            });
-          }
-        });
-
-        Some(handler)
+        let pages = slf.inner.subscribe(*BUFFER / 2);
+        Some(listen(pages, slf.raw_content, callback, false))
       }
       _ => None,
     };
 
-    let inner = pyo3_async_runtimes::tokio::get_runtime()
+    let inner = get_runtime()
       .block_on(async move {
         let runner: spider::async_job::Runner = slf.inner.run_cron().await;
         Ok::<spider::async_job::Runner, ()>(runner)
       })
       .unwrap();
 
-    Cron { inner, cron_handle }
+    Ok(Cron { inner, cron_handle })
   }
 
   /// get all the links of a website
@@ -1047,9 +1102,8 @@ impl Cron {
       Some(h) => h.abort(),
       _ => (),
     };
-    let _ = pyo3_async_runtimes::tokio::get_runtime().block_on(async move {
-      slf.inner.stop().await;
-      Ok::<(), ()>(())
-    });
+    let py = slf.py();
+    let runner = &mut slf.inner;
+    py.allow_threads(|| get_runtime().block_on(async { runner.stop().await }));
   }
 }

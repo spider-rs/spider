@@ -1,8 +1,8 @@
 from typing import Any, Awaitable, Callable, Literal, Optional
 
-CloudMode = Literal["smart", "api", "proxy", "fallback"]
-ReturnFormat = Literal["raw", "markdown", "commonmark", "text"]
-PageEvent = Callable[[NPage], Any]
+_CloudMode = Literal["smart", "api", "proxy", "fallback"]
+_ReturnFormat = Literal["raw", "markdown", "commonmark", "text"]
+_PageEvent = Callable[[NPage], Any]
 
 class NPage:
     """A page found by a crawl."""
@@ -10,7 +10,7 @@ class NPage:
     url: str
     content: str
     status_code: int
-    raw_content: Optional[list[int]]
+    raw_content: Optional[bytes]
     headers: Optional[dict[str, str]]
     links: Optional[set[str]]
     def title(self) -> str: ...
@@ -52,8 +52,8 @@ class Website:
     def with_spider_cloud(
         self,
         api_key: Optional[str] = None,
-        mode: Optional[CloudMode] = None,
-        return_format: Optional[ReturnFormat] = None,
+        mode: Optional[_CloudMode] = None,
+        return_format: Optional[_ReturnFormat] = None,
     ) -> Website:
         """Run the crawl through Spider Cloud.
 
@@ -64,25 +64,25 @@ class Website:
 
     def crawl(
         self,
-        on_page_event: Optional[PageEvent] = None,
+        on_page_event: Optional[_PageEvent] = None,
         background: Optional[bool] = None,
         headless: Optional[bool] = None,
     ) -> None:
         """Crawl the site. Raises RuntimeError when Spider Cloud refuses it."""
 
     def crawl_smart(
-        self, on_page_event: Optional[PageEvent] = None, background: Optional[bool] = None
+        self, on_page_event: Optional[_PageEvent] = None, background: Optional[bool] = None
     ) -> None: ...
     def scrape(
         self,
-        on_page_event: Optional[PageEvent] = None,
+        on_page_event: Optional[_PageEvent] = None,
         background: Optional[bool] = None,
         headless: Optional[bool] = None,
     ) -> None:
         """Crawl the site and keep its pages for `get_pages`."""
 
-    def run_cron(self, on_page_event: Optional[PageEvent] = None) -> Cron: ...
-    def subscribe(self, on_page_event: PageEvent) -> int: ...
+    def run_cron(self, on_page_event: Optional[_PageEvent] = None) -> Cron: ...
+    def subscribe(self, on_page_event: _PageEvent) -> int: ...
     def unsubscribe(self, id: Optional[int] = None) -> bool: ...
     def stop(self, id: Optional[int] = None) -> bool: ...
     def status(self) -> str: ...

@@ -29,7 +29,7 @@ async fn main() {
 
 `subscribe` delivers each page as it is fetched. Call `scrape` instead of `crawl` to keep the pages and read them with `get_pages`.
 
-To send the same crawl through [Spider Cloud](../cloud.md), set `SPIDER_CLOUD_API_KEY` and add one line before `build`:
+To send the same crawl through [Spider Cloud](../cloud.md), set `SPIDER_CLOUD_API_KEY` import `spider::configuration::SpiderCloudConfig` and add one line before `build`:
 
 ```rust
 .with_spider_cloud_config(SpiderCloudConfig::from_env().unwrap())

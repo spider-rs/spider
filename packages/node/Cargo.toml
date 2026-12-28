@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 openssl = { version = "0.10", optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 indexmap = "2"
 napi = { version = "2", default-features = false, features = ["napi4", "async", "tokio_rt", "serde-json"] }
 napi-derive = "2"

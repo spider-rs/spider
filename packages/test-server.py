@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 LINKS = {"/": ["/about", "/blog", "/books", "/resume", "/blocked"], "/blog": ["/blog/1", "/blog/2"]}
+# Not linked from the start page. Enough pages to overflow a buffer.
+LINKS["/many"] = [f"/many/{i}" for i in range(1500)]
 seen = []
 
 

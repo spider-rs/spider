@@ -1,15 +1,21 @@
 use crate::conversions::{object_to_u8, ObjectConvert};
 use crate::{NPage, BUFFER};
 use indexmap::IndexMap;
-use napi::{bindgen_prelude::Object, tokio::task::JoinHandle};
+use futures_util::stream::{FuturesUnordered, StreamExt};
+use napi::bindgen_prelude::{FromNapiValue, Object};
+use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::tokio::task::JoinHandle;
 use napi::{Env, JsUnknown};
 use spider::tokio::sync::broadcast::{
   Receiver,
   error::{RecvError, TryRecvError},
 };
+use spider::tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use spider::tokio::sync::oneshot;
 use spider::compact_str::CompactString;
-use spider::configuration::{SpiderCloudConfig, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
+use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
 use spider::{configuration::RedirectPolicy, utils::shutdown};
+use std::future::Future;
 use std::time::Duration;
 
 /// Settings for a Spider Cloud crawl. All of them are optional.
@@ -26,34 +32,129 @@ pub struct SpiderCloudOptions {
   pub return_format: Option<String>,
 }
 
-/// Run a crawl and hand over each page as it arrives. Returns once the crawl
-/// is done and every page it sent was handed over.
-async fn deliver(
-  crawl: impl std::future::Future<Output = ()>,
+/// Move pages to a queue with no limit, so a slow callback never loses one.
+/// The queue ends when the crawl's channel closes, or once `done` resolves and
+/// every page already sent has been moved.
+pub fn queue(
   mut pages: Receiver<spider::page::Page>,
-  mut on_page: impl FnMut(spider::page::Page),
-) {
-  spider::tokio::pin!(crawl);
+  done: impl Future<Output = ()> + Send + 'static,
+) -> UnboundedReceiver<spider::page::Page> {
+  let (tx, rx) = unbounded_channel();
 
-  loop {
-    spider::tokio::select! {
-      biased;
-      result = pages.recv() => match result {
-        Ok(page) => on_page(page),
+  spider::tokio::spawn(async move {
+    spider::tokio::pin!(done);
+
+    loop {
+      let page = spider::tokio::select! {
+        biased;
+        page = pages.recv() => page,
+        _ = &mut done => break,
+      };
+      match page {
+        Ok(page) => {
+          if tx.send(page).is_err() {
+            return;
+          }
+        }
         Err(RecvError::Lagged(_)) => continue,
-        // No sender is left, so only the crawl itself remains.
-        Err(RecvError::Closed) => return crawl.await,
-      },
-      _ = &mut crawl => break,
+        Err(RecvError::Closed) => return,
+      }
     }
-  }
 
-  loop {
-    match pages.try_recv() {
-      Ok(page) => on_page(page),
-      Err(TryRecvError::Lagged(_)) => continue,
-      Err(_) => return,
+    loop {
+      match pages.try_recv() {
+        Ok(page) => {
+          if tx.send(page).is_err() {
+            return;
+          }
+        }
+        Err(TryRecvError::Lagged(_)) => continue,
+        Err(_) => return,
+      }
     }
+  });
+
+  rx
+}
+
+type Callback = ThreadsafeFunction<NPage>;
+
+/// Call back with each page of a crawl that runs elsewhere.
+fn listen(
+  pages: Receiver<spider::page::Page>,
+  raw_content: bool,
+  callback: Callback,
+) -> JoinHandle<()> {
+  let mut pages = queue(pages, std::future::pending());
+
+  spider::tokio::spawn(async move {
+    while let Some(res) = pages.recv().await {
+      callback.call(
+        Ok(NPage::new(&res, raw_content)),
+        ThreadsafeFunctionCallMode::NonBlocking,
+      );
+    }
+  })
+}
+
+/// What a callback returned. Nothing reads it.
+struct Ignored;
+
+impl FromNapiValue for Ignored {
+  unsafe fn from_napi_value(_: napi::sys::napi_env, _: napi::sys::napi_value) -> napi::Result<Self> {
+    Ok(Ignored)
+  }
+}
+
+/// Run a crawl and call back with each page. Returns once the crawl is done
+/// and every call has returned, with the first error a call threw.
+async fn deliver(
+  crawl: impl Future<Output = ()>,
+  pages: Receiver<spider::page::Page>,
+  raw_content: bool,
+  callback: &Callback,
+) -> napi::Result<()> {
+  let (done, is_done) = oneshot::channel::<()>();
+  let mut pages = queue(pages, async {
+    let _ = is_done.await;
+  });
+
+  let calls = async {
+    let mut open = true;
+    let mut running = FuturesUnordered::new();
+    let mut result = Ok(());
+
+    loop {
+      spider::tokio::select! {
+        page = pages.recv(), if open => match page {
+          Some(res) => running.push(callback.call_async::<Ignored>(Ok(NPage::new(&res, raw_content)))),
+          None => open = false,
+        },
+        Some(returned) = running.next(), if !running.is_empty() => {
+          if let (Ok(()), Err(e)) = (&result, returned) {
+            result = Err(e);
+          }
+        },
+        else => return result,
+      }
+    }
+  };
+
+  let crawl = async move {
+    crawl.await;
+    drop(done);
+  };
+  spider::tokio::join!(crawl, calls).1
+}
+
+/// Refuse to start a browser in `proxy` mode. It would not use the proxy, so
+/// pages would load from this machine.
+fn check_browser(website: &spider::website::Website) -> napi::Result<()> {
+  match website.configuration.spider_cloud.as_ref() {
+    Some(c) if c.mode == SpiderCloudMode::Proxy => Err(napi::Error::from_reason(
+      "mode 'proxy' cannot run a browser. Use mode 'smart' or 'api', or crawl without headless.",
+    )),
+    _ => Ok(()),
   }
 }
 
@@ -199,19 +300,10 @@ impl Website {
   /// subscribe and add an event listener.
   pub fn subscribe(
     &mut self,
-    on_page_event: napi::threadsafe_function::ThreadsafeFunction<NPage>,
+    on_page_event: ThreadsafeFunction<NPage>,
   ) -> u32 {
-    let mut rx2 = self.inner.subscribe(*BUFFER / 2);
-    let raw_content = self.raw_content;
-
-    let handle = spider::tokio::spawn(async move {
-      while let Ok(res) = rx2.recv().await {
-        on_page_event.call(
-          Ok(NPage::new(&res, raw_content)),
-          napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-        );
-      }
-    });
+    let pages = self.inner.subscribe(*BUFFER / 2);
+    let handle = listen(pages, self.raw_content, on_page_event);
 
     // always return the highest value as the next id.
     let id = match self.subscription_handles.last() {
@@ -290,13 +382,18 @@ impl Website {
   /// crawl a website
   pub async unsafe fn crawl(
     &mut self,
-    on_page_event: Option<napi::threadsafe_function::ThreadsafeFunction<NPage>>,
+    on_page_event: Option<ThreadsafeFunction<NPage>>,
     background: Option<bool>,
     headless: Option<bool>,
   ) -> napi::Result<()> {
     // only run in background if on_page_event is handled for streaming.
     let background = background.is_some() && background.unwrap_or_default();
     let headless = headless.is_some() && headless.unwrap_or_default();
+
+    if headless {
+      check_browser(&self.inner)?;
+    }
+
     let raw_content = self.raw_content;
 
     if background {
@@ -307,16 +404,7 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = self.inner.clone();
-          let mut rx2 = website.subscribe(*BUFFER / 2);
-
-          let handle = spider::tokio::spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              callback.call(
-                Ok(NPage::new(&res, raw_content)),
-                napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-              );
-            }
-          });
+          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback);
 
           let crawl_id = match self.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -349,13 +437,7 @@ impl Website {
             }
           };
 
-          deliver(crawl, rx2, |res| {
-            callback.call(
-              Ok(NPage::new(&res, raw_content)),
-              napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-            );
-          })
-          .await;
+          deliver(crawl, rx2, raw_content, &callback).await?;
         }
       }
       _ => {
@@ -396,9 +478,11 @@ impl Website {
   /// Start to crawl website with async concurrency smart. Use HTTP first and JavaScript Rendering as needed.
   pub async unsafe fn crawl_smart(
     &mut self,
-    on_page_event: Option<napi::threadsafe_function::ThreadsafeFunction<NPage>>,
+    on_page_event: Option<ThreadsafeFunction<NPage>>,
     background: Option<bool>,
   ) -> napi::Result<()> {
+    check_browser(&self.inner)?;
+
     // only run in background if on_page_event is handled for streaming.
     let background = background.is_some() && background.unwrap_or_default();
     let raw_content = self.raw_content;
@@ -411,16 +495,7 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = self.inner.clone();
-          let mut rx2 = website.subscribe(*BUFFER / 2);
-
-          let handle = spider::tokio::spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              callback.call(
-                Ok(NPage::new(&res, raw_content)),
-                napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-              );
-            }
-          });
+          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback);
 
           let crawl_id = match self.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -445,13 +520,7 @@ impl Website {
             self.inner.crawl_smart().await;
           };
 
-          deliver(crawl, rx2, |res| {
-            callback.call(
-              Ok(NPage::new(&res, raw_content)),
-              napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-            );
-          })
-          .await;
+          deliver(crawl, rx2, raw_content, &callback).await?;
         }
       }
       _ => {
@@ -484,11 +553,16 @@ impl Website {
   /// scrape a website
   pub async unsafe fn scrape(
     &mut self,
-    on_page_event: Option<napi::threadsafe_function::ThreadsafeFunction<NPage>>,
+    on_page_event: Option<ThreadsafeFunction<NPage>>,
     background: Option<bool>,
     headless: Option<bool>,
   ) -> napi::Result<()> {
     let headless = headless.is_some() && headless.unwrap_or_default();
+
+    if headless {
+      check_browser(&self.inner)?;
+    }
+
     let raw_content = self.raw_content;
     let background = background.is_some() && background.unwrap_or_default();
 
@@ -500,16 +574,7 @@ impl Website {
       Some(callback) => {
         if background {
           let mut website = self.inner.clone();
-          let mut rx2 = website.subscribe(*BUFFER / 2);
-
-          let handle = spider::tokio::spawn(async move {
-            while let Ok(res) = rx2.recv().await {
-              callback.call(
-                Ok(NPage::new(&res, raw_content)),
-                napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-              );
-            }
-          });
+          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback);
 
           let crawl_id = match self.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -542,13 +607,7 @@ impl Website {
             }
           };
 
-          deliver(crawl, rx2, |res| {
-            callback.call(
-              Ok(NPage::new(&res, raw_content)),
-              napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-            );
-          })
-          .await;
+          deliver(crawl, rx2, raw_content, &callback).await?;
         }
       }
       _ => {
@@ -589,30 +648,21 @@ impl Website {
   #[napi]
   pub async unsafe fn run_cron(
     &mut self,
-    on_page_event: Option<napi::threadsafe_function::ThreadsafeFunction<NPage>>,
-  ) -> Cron {
+    on_page_event: Option<ThreadsafeFunction<NPage>>,
+  ) -> napi::Result<Cron> {
+    check_browser(&self.inner)?;
+
     let cron_handle = match on_page_event {
       Some(callback) => {
-        let mut rx2 = self.inner.subscribe(*BUFFER / 2);
-        let raw_content = self.raw_content;
-
-        let handler = spider::tokio::spawn(async move {
-          while let Ok(res) = rx2.recv().await {
-            callback.call(
-              Ok(NPage::new(&res, raw_content)),
-              napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking,
-            );
-          }
-        });
-
-        Some(handler)
+        let pages = self.inner.subscribe(*BUFFER / 2);
+        Some(listen(pages, self.raw_content, callback))
       }
       _ => None,
     };
 
     let inner = self.inner.run_cron().await;
 
-    Cron { inner, cron_handle }
+    Ok(Cron { inner, cron_handle })
   }
 
   #[napi]
