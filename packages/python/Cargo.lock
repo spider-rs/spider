@@ -3879,7 +3879,7 @@ dependencies = [
 
 [[package]]
 name = "spider"
-version = "2.54.12"
+version = "2.55.0"
 dependencies = [
  "ahash",
  "aho-corasick",
@@ -3970,7 +3970,7 @@ dependencies = [
 
 [[package]]
 name = "spider_agent_types"
-version = "2.54.12"
+version = "2.55.0"
 dependencies = [
  "aho-corasick",
  "llm_models_spider",
