@@ -1,6 +1,6 @@
 [package]
 name = "spider"
-version = "2.54.12"
+version = "2.55.0"
 authors = ["j-mendez <jeff@spider.cloud>"]
 description = "A web crawler and scraper in Rust."
 repository = "https://github.com/spider-rs/spider"
@@ -28,6 +28,7 @@ string_concat = "0.0.1"
 lazy_static = "1"
 ahash = { version = "0.8", default-features = false, features = ["std"] }
 arc-swap = "1"
+fast_html2md = { version = "0", optional = true }
 # `dashmap` is no longer optional — used by the v2.51.170 host DNS cache
 # (`HostDnsCache`) which lives behind `host_resolves_locally_cached` on the
 # default code path. Sharded internally (no user-facing locks) and several
@@ -66,7 +67,10 @@ moka = { version = "0.12", features = ["future"], optional = true }
 fastrand = { version = "2", optional = true }
 hickory-resolver = { version = "0.26", optional = true, default-features = false, features = ["tokio", "system-config"] }
 http-cache-semantics = { version = "3", optional = true }
-http-cache = { version = "1.0.0-alpha.5", optional = true, default-features = false, features = ["url-standard"] }
+http-cache = { version = "=1.0.0-alpha.7", optional = true, default-features = false, features = ["url-standard"] }
+# Not used directly. It holds `http-global-cache` on alpha.7, as `chromey`
+# does: from alpha.8 that crate needs a feature it does not turn on.
+http-cache-pin = { package = "http-cache-reqwest", version = "=1.0.0-alpha.7", optional = true, default-features = false }
 http-global-cache = { version = "0.2.0", optional = true, default-features = false, features = ["cache_request"] }
 http = { version = "1", optional = true }
 phf = "0.13"
@@ -143,11 +147,11 @@ features = ["serde", "headers", "dynamic-versions"]
 
 [dependencies.spider_agent_types]
 path = "../spider_agent_types"
-version = "2.54.12"
+version = "2.55.0"
 
 [dependencies.spider_agent]
 path = "../spider_agent"
-version = "2.54.12"
+version = "2.55.0"
 optional = true
 default-features = false
 
@@ -212,7 +216,7 @@ name = "streaming_link_extraction"
 harness = false
 
 [features]
-default = ["basic", "io_uring", "tcp_fastopen", "splice", "numa", "zero_copy"]
+default = ["basic", "io_uring", "tcp_fastopen", "splice", "numa", "zero_copy", "spider_cloud"]
 __basic = [
     "sync",
     "cookies",
@@ -275,7 +279,7 @@ full_resources = []
 socks = ["reqwest/socks"]
 reqwest_json = ["reqwest/json"]
 sitemap = ["dep:sitemap"]
-cache_request = ["dep:http-global-cache","dep:reqwest-middleware", "dep:http-cache-reqwest", "dep:http", "dep:http-cache"]
+cache_request = ["dep:http-global-cache","dep:reqwest-middleware", "dep:http-cache-reqwest", "dep:http-cache-pin", "dep:http", "dep:http-cache"]
 cache = ["cache_request", "http-global-cache/cache", "http-cache-reqwest/manager-cacache"]
 cache_mem = ["cache_request", "http-global-cache/cache_mem"]
 cache_openai = ["dep:moka"]
@@ -371,7 +375,7 @@ search_keenable = ["search"]
 search_spider_cloud = ["search", "serde"]
 
 # Spider Cloud integration - anti-bot, proxy, API modes
-spider_cloud = ["serde", "reqwest_json"]
+spider_cloud = ["serde", "reqwest_json", "dep:fast_html2md"]
 
 # Agent features - enables spider_agent with sub-features
 agent = ["dep:spider_agent"]

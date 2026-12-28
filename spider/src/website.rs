@@ -1109,6 +1109,26 @@ fn push_page_capped(pages: &mut Vec<Page>, page: Page) {
     }
 }
 
+/// The Spider Cloud proxy with its key. `None` when the address or the key
+/// cannot be used in a request.
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+fn spider_cloud_proxy(
+    config: &crate::configuration::SpiderCloudConfig,
+) -> Option<crate::client::Proxy> {
+    let proxy = crate::client::Proxy::all(&config.proxy_url).ok()?;
+    let auth =
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {}", config.api_key)).ok()?;
+    Some(proxy.custom_http_auth(auth))
+}
+
+/// A proxy that refuses every connection. It stands in for a Spider Cloud
+/// proxy that cannot be used, so no request leaves from this machine.
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+fn closed_proxy() -> crate::client::Proxy {
+    log::error!("the Spider Cloud API key or proxy address is not valid, so requests will fail");
+    crate::client::Proxy::all("http://127.0.0.1:0").expect("a valid proxy address")
+}
+
 /// Extend a retained page buffer, honoring [`PAGES_MEMORY_LIMIT`].
 ///
 /// Mirrors [`push_page_capped`] for the bulk path; the unlimited default
@@ -1452,6 +1472,16 @@ pub struct Website {
     /// [`crate::fetch_engine::HttpFetchEngine::should_fetch`]. Default `None`
     /// keeps every fetch site on spider's reqwest path.
     pub fetch_engine: Option<crate::fetch_engine::SharedHttpFetchEngine>,
+    /// Why Spider Cloud refused the last crawl. Shared by every clone.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    pub(crate) spider_cloud_error: crate::features::spider_cloud::SharedCloudError,
+    /// The proxy address and key that `client` was built with, if any.
+    #[cfg(feature = "spider_cloud")]
+    client_cloud: Option<(String, String)>,
+    /// `fetch_engine` holds the Spider Cloud engine, not one the caller set.
+    /// Still true after a crawl that was dropped before it ended.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    spider_cloud_installed: bool,
     /// Optional per-request proxy routing strategy.
     ///
     /// When set together with [`crate::configuration::Configuration::proxies_by_kind`],
@@ -3725,17 +3755,9 @@ impl Website {
         // Spider Cloud proxy injection (modes that use proxy transport)
         #[cfg(feature = "spider_cloud")]
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
-            if sc.uses_proxy() {
-                match (
-                    crate::client::Proxy::all(&sc.proxy_url),
-                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
-                ) {
-                    (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
-                    _ => client,
-                }
-            } else {
-                client
-            }
+            // `Api` mode sends pages to the API. Its robots.txt and sitemap
+            // requests still leave through the proxy, never this machine.
+            client.proxy(spider_cloud_proxy(sc).unwrap_or_else(closed_proxy))
         } else {
             client
         };
@@ -3806,17 +3828,9 @@ impl Website {
         // Spider Cloud proxy injection (modes that use proxy transport)
         #[cfg(feature = "spider_cloud")]
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
-            if sc.uses_proxy() {
-                match (
-                    crate::client::Proxy::all(&sc.proxy_url),
-                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
-                ) {
-                    (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
-                    _ => client,
-                }
-            } else {
-                client
-            }
+            // `Api` mode sends pages to the API. Its robots.txt and sitemap
+            // requests still leave through the proxy, never this machine.
+            client.proxy(spider_cloud_proxy(sc).unwrap_or_else(closed_proxy))
         } else {
             client
         };
@@ -3899,7 +3913,30 @@ impl Website {
     /// Set the HTTP client to use directly. This is helpful if you manually call 'website.configure_http_client' before the crawl.
     pub fn set_http_client(&mut self, client: Client) -> &Option<Client> {
         self.client = Some(client);
+        #[cfg(feature = "spider_cloud")]
+        {
+            self.client_cloud = self.cloud_client_key();
+        }
         &self.client
+    }
+
+    /// The Spider Cloud settings a client is built from.
+    #[cfg(feature = "spider_cloud")]
+    fn cloud_client_key(&self) -> Option<(String, String)> {
+        self.configuration
+            .spider_cloud
+            .as_ref()
+            .map(|c| (c.proxy_url.clone(), c.api_key.clone()))
+    }
+
+    /// The stored client, unless the Spider Cloud settings changed since it
+    /// was built. An older client would skip the proxy, or keep using it.
+    fn reusable_client(&self) -> Option<&Client> {
+        #[cfg(feature = "spider_cloud")]
+        if self.client_cloud != self.cloud_client_key() {
+            return None;
+        }
+        self.client.as_ref()
     }
 
     /// Build a client configured with a single proxy for use in rotation.
@@ -3937,17 +3974,9 @@ impl Website {
 
         #[cfg(feature = "spider_cloud")]
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
-            if sc.uses_proxy() {
-                match (
-                    crate::client::Proxy::all(&sc.proxy_url),
-                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
-                ) {
-                    (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
-                    _ => client,
-                }
-            } else {
-                client
-            }
+            // `Api` mode sends pages to the API. Its robots.txt and sitemap
+            // requests still leave through the proxy, never this machine.
+            client.proxy(spider_cloud_proxy(sc).unwrap_or_else(closed_proxy))
         } else {
             client
         };
@@ -4006,17 +4035,9 @@ impl Website {
 
         #[cfg(feature = "spider_cloud")]
         let client = if let Some(ref sc) = self.configuration.spider_cloud {
-            if sc.uses_proxy() {
-                match (
-                    crate::client::Proxy::all(&sc.proxy_url),
-                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", sc.api_key)),
-                ) {
-                    (Ok(proxy), Ok(auth_value)) => client.proxy(proxy.custom_http_auth(auth_value)),
-                    _ => client,
-                }
-            } else {
-                client
-            }
+            // `Api` mode sends pages to the API. Its robots.txt and sitemap
+            // requests still leave through the proxy, never this machine.
+            client.proxy(spider_cloud_proxy(sc).unwrap_or_else(closed_proxy))
         } else {
             client
         };
@@ -4607,6 +4628,11 @@ impl Website {
 
         crate::utils::connect::init_background_runtime();
 
+        #[cfg(feature = "spider_cloud")]
+        if self.reusable_client().is_none() {
+            self.client = None;
+            self.client_cloud = self.cloud_client_key();
+        }
         let client = match self.client.take() {
             Some(client) => client,
             _ => self.configure_http_client(),
@@ -7954,6 +7980,10 @@ impl Website {
 
     /// Start to crawl website with async concurrency.
     pub async fn crawl(&mut self) {
+        #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+        if self.crawls_through_cloud() {
+            return Box::pin(self.crawl_raw()).await;
+        }
         #[cfg(feature = "balance")]
         let __spool_arc = self.ensure_spool_dir();
         let __body = async {
@@ -8109,7 +8139,7 @@ impl Website {
         let __body = async {
             if !self.status.eq(&CrawlStatus::FirewallBlocked) {
                 let (client, handle) = (
-                    match &self.client {
+                    match self.reusable_client() {
                         Some(c) => c.to_owned(),
                         _ => self.configure_http_client(),
                     },
@@ -8150,7 +8180,7 @@ impl Website {
         let __body = async {
             if !self.status.eq(&CrawlStatus::FirewallBlocked) {
                 let (client, handle) = (
-                    match &self.client {
+                    match self.reusable_client() {
                         Some(c) => c.to_owned(),
                         _ => self.configure_http_client(),
                     },
@@ -8190,7 +8220,7 @@ impl Website {
     pub async fn fetch_chrome(&self, url: Option<&str>) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let (client, handle) = (
-                match &self.client {
+                match self.reusable_client() {
                     Some(c) => c.to_owned(),
                     _ => self.configure_http_client(),
                 },
@@ -8214,7 +8244,7 @@ impl Website {
     ) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let (client, handle) = (
-                match &self.client {
+                match self.reusable_client() {
                     Some(c) => c.to_owned(),
                     _ => self.configure_http_client(),
                 },
@@ -8244,6 +8274,10 @@ impl Website {
     #[cfg(all(not(feature = "decentralized"), feature = "smart"))]
     /// Start to crawl website with async concurrency smart. Use HTTP first and JavaScript Rendering as needed. This has no effect without the `smart` flag enabled.
     pub async fn crawl_smart(&mut self) {
+        #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+        if self.crawls_through_cloud() {
+            return Box::pin(self.crawl_raw()).await;
+        }
         #[cfg(feature = "balance")]
         let __spool_arc = self.ensure_spool_dir();
         let __body = async {
@@ -8287,6 +8321,74 @@ impl Website {
         self.crawl().await
     }
 
+    /// Whether Spider Cloud fetches the pages of this crawl. `Proxy` mode, a
+    /// Spider Browser connection and a caller's own fetcher keep their paths.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    fn crawls_through_cloud(&self) -> bool {
+        #[cfg(feature = "chrome")]
+        if self.configuration.spider_browser.is_some() {
+            return false;
+        }
+        self.remote_fetcher.is_none()
+            && (self.fetch_engine.is_none() || self.spider_cloud_installed)
+            && self
+                .configuration
+                .spider_cloud
+                .as_ref()
+                .is_some_and(|c| c.mode != crate::configuration::SpiderCloudMode::Proxy)
+    }
+
+    /// Install the Spider Cloud engine for one crawl. Returns whether it did.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    fn install_cloud_engine(&mut self, client: &Client) -> bool {
+        self.spider_cloud_error.store(None);
+        self.remove_cloud_engine();
+        if self
+            .configuration
+            .spider_cloud
+            .as_deref()
+            .is_some_and(|c| spider_cloud_proxy(c).is_none())
+        {
+            let error = crate::features::spider_cloud::SpiderCloudError {
+                status: 0,
+                message: "the API key or proxy address is not valid".into(),
+            };
+            self.spider_cloud_error
+                .store(Some(std::sync::Arc::new(error)));
+        }
+        if !self.crawls_through_cloud() {
+            return false;
+        }
+        let Some(config) = self.configuration.spider_cloud.as_deref() else {
+            return false;
+        };
+        let engine = crate::features::spider_cloud::SpiderCloudEngine::new(
+            config,
+            client.clone(),
+            self.spider_cloud_error.clone(),
+        );
+        self.fetch_engine = Some(std::sync::Arc::new(engine));
+        self.spider_cloud_installed = true;
+        true
+    }
+
+    /// Remove the Spider Cloud engine, and leave a caller's own in place.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    fn remove_cloud_engine(&mut self) {
+        if std::mem::take(&mut self.spider_cloud_installed) {
+            self.fetch_engine = None;
+        }
+    }
+
+    /// Why Spider Cloud refused the last crawl: a bad API key, or an account
+    /// with no credits left. The crawl fetches nothing more once this is set.
+    #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+    pub fn get_spider_cloud_error(
+        &self,
+    ) -> Option<std::sync::Arc<crate::features::spider_cloud::SpiderCloudError>> {
+        self.spider_cloud_error.load_full()
+    }
+
     /// Start to crawl website with async concurrency using the base raw functionality. Useful when using the `chrome` feature and defaulting to the basic implementation.
     pub async fn crawl_raw(&mut self) {
         #[cfg(feature = "balance")]
@@ -8299,6 +8401,8 @@ impl Website {
                     return;
                 }
                 let (client, handle) = self.setup().await;
+                #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+                let cloud_installed = self.install_cloud_engine(&client);
                 let (handle, control_guard) = match handle {
                     Some(h) => (Some(h.0), Some(ControlHandlerGuard::new(&h.1))),
                     _ => (None, None),
@@ -8314,6 +8418,10 @@ impl Website {
                     }),
                 )
                 .await;
+                #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+                if cloud_installed {
+                    self.remove_cloud_engine();
+                }
                 self.set_crawl_status();
                 drop(control_guard);
                 self.client.replace(client);
@@ -8362,18 +8470,73 @@ impl Website {
         }
     }
 
+    /// How many pages of a scrape may wait to be read.
+    fn scrape_capacity(&self) -> usize {
+        self.configuration
+            .concurrency_limit
+            .unwrap_or(0)
+            .clamp(256, 4096)
+            .max(*DEFAULT_PERMITS)
+    }
+
+    /// Keep the pages of a scrape until its crawl is done and every page the
+    /// crawl sent has been read.
+    async fn collect_pages(
+        &mut self,
+        mut pages: broadcast::Receiver<Page>,
+        mut done: tokio::sync::oneshot::Receiver<()>,
+    ) {
+        use broadcast::error::{RecvError, TryRecvError};
+
+        loop {
+            tokio::select! {
+                biased;
+                result = pages.recv() => match result {
+                    Ok(page) => self.collect_page(page).await,
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return,
+                },
+                _ = &mut done => break,
+            }
+        }
+
+        loop {
+            match pages.try_recv() {
+                Ok(page) => self.collect_page(page).await,
+                Err(TryRecvError::Lagged(_)) => continue,
+                Err(_) => return,
+            }
+        }
+    }
+
+    /// Keep one page of a scrape.
+    async fn collect_page(&mut self, page: Page) {
+        if let Some(sid) = page.signature {
+            self.insert_signature(sid).await;
+        }
+        let url: CaseInsensitiveString = page.get_url().into();
+        self.insert_link(&url).await;
+        if let Some(p) = self.pages.as_mut() {
+            push_page_capped(p, page);
+            #[cfg(all(feature = "balance", not(feature = "decentralized")))]
+            if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
+                Self::shed_page_html(p).await;
+            }
+        }
+    }
+
     /// Start to scrape/download website with async concurrency.
     pub async fn scrape(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let mut rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(self.scrape_capacity());
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
             }
 
             // Signal channel to notify when crawl is done
-            let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
             let crawl = async move {
                 w.crawl().await;
@@ -8382,36 +8545,7 @@ impl Website {
                 let _ = done_tx.send(());
             };
 
-            let sub = async {
-                loop {
-                    tokio::select! {
-                        biased;
-                        // Check if crawl is done first
-                        _ = &mut done_rx => {
-                            break;
-                        }
-                        result = rx2.recv() => {
-                            if let Ok(page) = result {
-                                if let Some(sid) = page.signature {
-                                    self.insert_signature(sid).await;
-                                }
-                                { let url: CaseInsensitiveString = page.get_url().into(); self.insert_link(&url).await; }
-                                if let Some(p) = self.pages.as_mut() {
-                                    push_page_capped(p, page);
-                                    #[cfg(all(feature = "balance", not(feature = "decentralized")))]
-                                    if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
-                                        Self::shed_page_html(p).await;
-                                    }
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            };
-
-            tokio::join!(sub, crawl);
+            tokio::join!(self.collect_pages(rx2, done_rx), crawl);
             // Unsubscribe from self to close the original channel for any external subscribers
             self.unsubscribe();
         }
@@ -8421,13 +8555,13 @@ impl Website {
     pub async fn scrape_raw(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let mut rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(self.scrape_capacity());
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
             }
 
-            let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
             let crawl = async move {
                 w.crawl_raw().await;
@@ -8435,33 +8569,7 @@ impl Website {
                 let _ = done_tx.send(());
             };
 
-            let sub = async {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = &mut done_rx => break,
-                        result = rx2.recv() => {
-                            if let Ok(page) = result {
-                                if let Some(sid) = page.signature {
-                                    self.insert_signature(sid).await;
-                                }
-                                { let url: CaseInsensitiveString = page.get_url().into(); self.insert_link(&url).await; }
-                                if let Some(p) = self.pages.as_mut() {
-                                    push_page_capped(p, page);
-                                    #[cfg(all(feature = "balance", not(feature = "decentralized")))]
-                                    if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
-                                        Self::shed_page_html(p).await;
-                                    }
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            };
-
-            tokio::join!(sub, crawl);
+            tokio::join!(self.collect_pages(rx2, done_rx), crawl);
             self.unsubscribe();
         }
     }
@@ -8470,13 +8578,13 @@ impl Website {
     pub async fn scrape_smart(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let mut rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(self.scrape_capacity());
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
             }
 
-            let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
             let crawl = async move {
                 w.crawl_smart().await;
@@ -8484,33 +8592,7 @@ impl Website {
                 let _ = done_tx.send(());
             };
 
-            let sub = async {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = &mut done_rx => break,
-                        result = rx2.recv() => {
-                            if let Ok(page) = result {
-                                if let Some(sid) = page.signature {
-                                    self.insert_signature(sid).await;
-                                }
-                                { let url: CaseInsensitiveString = page.get_url().into(); self.insert_link(&url).await; }
-                                if let Some(p) = self.pages.as_mut() {
-                                    push_page_capped(p, page);
-                                    #[cfg(all(feature = "balance", not(feature = "decentralized")))]
-                                    if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
-                                        Self::shed_page_html(p).await;
-                                    }
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            };
-
-            tokio::join!(sub, crawl);
+            tokio::join!(self.collect_pages(rx2, done_rx), crawl);
             self.unsubscribe();
         }
     }
@@ -8519,13 +8601,13 @@ impl Website {
     pub async fn scrape_sitemap(&mut self) {
         if !self.status.eq(&CrawlStatus::FirewallBlocked) {
             let mut w = self.clone();
-            let mut rx2 = w.subscribe(0);
+            let rx2 = w.subscribe(self.scrape_capacity());
 
             if self.pages.is_none() {
                 self.pages = Some(Vec::new());
             }
 
-            let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
             let crawl = async move {
                 w.crawl_sitemap().await;
@@ -8533,33 +8615,7 @@ impl Website {
                 let _ = done_tx.send(());
             };
 
-            let sub = async {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = &mut done_rx => break,
-                        result = rx2.recv() => {
-                            if let Ok(page) = result {
-                                if let Some(sid) = page.signature {
-                                    self.insert_signature(sid).await;
-                                }
-                                { let url: CaseInsensitiveString = page.get_url().into(); self.insert_link(&url).await; }
-                                if let Some(p) = self.pages.as_mut() {
-                                    push_page_capped(p, page);
-                                    #[cfg(all(feature = "balance", not(feature = "decentralized")))]
-                                    if crate::utils::detect_system::get_process_memory_state_sync() >= 1 {
-                                        Self::shed_page_html(p).await;
-                                    }
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            };
-
-            tokio::join!(sub, crawl);
+            tokio::join!(self.collect_pages(rx2, done_rx), crawl);
             self.unsubscribe();
         }
     }
@@ -8816,6 +8872,13 @@ impl Website {
         let client_rotator = self.client_rotator.clone();
         #[cfg(feature = "hedge")]
         let hedge_config = self.configuration.hedge.clone();
+        // A second copy of a slow request could be a second paid API call.
+        #[cfg(all(
+            feature = "hedge",
+            feature = "spider_cloud",
+            not(feature = "decentralized")
+        ))]
+        let hedge_config = hedge_config.filter(|_| !self.spider_cloud_installed);
         #[cfg(feature = "hedge")]
         let hedge_tracker = Arc::new(crate::utils::hedge::HedgeTracker::default());
         let mut selector: (
@@ -14740,6 +14803,10 @@ impl Website {
         &mut self,
         engine: F,
     ) -> &mut Self {
+        #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+        {
+            self.spider_cloud_installed = false;
+        }
         self.fetch_engine = Some(std::sync::Arc::new(engine));
         self
     }
@@ -14751,6 +14818,10 @@ impl Website {
         &mut self,
         engine: crate::fetch_engine::SharedHttpFetchEngine,
     ) -> &mut Self {
+        #[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+        {
+            self.spider_cloud_installed = false;
+        }
         self.fetch_engine = Some(engine);
         self
     }

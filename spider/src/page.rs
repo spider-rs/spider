@@ -5498,7 +5498,11 @@ impl Page {
 
         crate::utils::set_page_response_duration(&mut page_response, duration);
 
-        build(url, page_response)
+        let mut page = build(url, page_response);
+        if let Some(ctx) = engine_ctx {
+            ctx.engine.finish_page(&mut page).await;
+        }
+        page
     }
 
     /// Instantiate a new page and gather the html repro of standard fetch_page_html only gathering resources to crawl.

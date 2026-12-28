@@ -32,6 +32,9 @@ pub mod glob;
 pub mod openai;
 /// Common modules for OpenAI
 pub mod openai_common;
+/// Spider Cloud crawls
+#[cfg(all(feature = "spider_cloud", not(feature = "decentralized")))]
+pub mod spider_cloud;
 
 /// Gemini
 #[cfg(feature = "gemini")]
