@@ -29,7 +29,9 @@ fn start() -> (MutexGuard<'static, ()>, Server) {
     pyo3::append_to_inittab!(spider_rs);
     pyo3::prepare_freethreaded_python();
   });
-  CLOUD.iter().for_each(std::env::remove_var);
+  for name in CLOUD {
+    std::env::remove_var(name);
+  }
   (turn, Server::start())
 }
 
