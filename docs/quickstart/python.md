@@ -1,8 +1,10 @@
 # Get started with Python
 
 ```sh
-pip install spider_rs
+pip install spider_rs --find-links https://github.com/spider-rs/spider/releases/expanded_assets/v2.55.1
 ```
+
+The packages are on [GitHub Releases](https://github.com/spider-rs/spider/releases). PyPI still has an older version, so keep `--find-links` in the command. In `requirements.txt`, put `--find-links` and the link on a line of their own.
 
 Wheels cover Python 3.9 and later on macOS, Windows x64, and Linux with glibc on x64 and arm64.
 

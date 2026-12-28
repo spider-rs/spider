@@ -33,9 +33,13 @@ You move a crawl between them with one call.
 
 ```sh
 cargo add spider                # Rust
-pip install spider_rs           # Python
 npm install @spider-rs/spider-rs  # Node.js
+
+# Python
+pip install spider_rs --find-links https://github.com/spider-rs/spider/releases/expanded_assets/v2.55.1
 ```
+
+The Python packages are on GitHub Releases. PyPI still has an older version, so keep `--find-links` in the command.
 
 ## Crawl with Spider Cloud
 
