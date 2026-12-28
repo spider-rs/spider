@@ -1,0 +1,28 @@
+[package]
+edition = "2021"
+name = "spider_rs"
+version = "2.55.0"
+repository = "https://github.com/spider-rs/spider"
+license = "MIT"
+description = "Python bindings for spider."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+indexmap = "2"
+num_cpus = "1"
+spider = { path = "../../spider", features = ["spider_cloud", "cron", "regex", "cookies", "socks", "chrome", "control", "smart", "chrome_intercept", "cache", "serde", "openai", "headers" ] }
+pyo3 = { version = "0.23", features = ["extension-module", "serde", "abi3-py39"] }
+pyo3-async-runtimes = {  version = "0.23", features = ["attributes", "tokio-runtime"] }
+serde_json = "1"
+spider_scraper = "0.1"
+
+# Build OpenSSL in, so a wheel does not depend on the system's copy.
+[target.'cfg(target_os = "linux")'.dependencies]
+openssl-sys = { version = "0.9.96", features = ["vendored"] }
+openssl = { version = "0.10.60", features = ["vendored"] }
+
+[profile.release]
+lto = true

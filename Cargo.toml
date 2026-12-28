@@ -11,4 +11,6 @@ members = [
     # internal
     "examples",
     "benches"]
+# Built on their own: they need Python or Node, and other features.
+exclude = ["packages"]
 resolver = "2"

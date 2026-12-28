@@ -4,43 +4,76 @@
 
 <h1 align="center">Spider</h1>
 
-<p align="center">Crawl and scrape the web from Rust, on Spider Cloud or your own machine.</p>
+<p align="center">Crawl and scrape the web from Rust, Python or Node.js, on Spider Cloud or your own machine.</p>
 
 <p align="center">
   <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/v/spider.svg" alt="Crates.io version"></a>
   <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/d/spider.svg?label=downloads" alt="Crates.io downloads"></a>
+  <a href="https://pypi.org/project/spider_rs/"><img src="https://img.shields.io/pypi/v/spider_rs.svg" alt="PyPI version"></a>
+  <a href="https://www.npmjs.com/package/@spider-rs/spider-rs"><img src="https://img.shields.io/npm/v/@spider-rs/spider-rs.svg" alt="npm version"></a>
   <a href="https://docs.rs/spider"><img src="https://docs.rs/spider/badge.svg" alt="Documentation"></a>
   <a href="https://github.com/spider-rs/spider/actions/workflows/rust.yml"><img src="https://github.com/spider-rs/spider/actions/workflows/rust.yml/badge.svg" alt="Build status"></a>
 </p>
 
 <p align="center">
   <a href="https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=nav">Spider Cloud</a> ·
-  <a href="https://docs.rs/spider">Docs</a> ·
+  <a href="https://github.com/spider-rs/spider/tree/main/docs">Docs</a> ·
   <a href="https://github.com/spider-rs/spider/tree/main/examples">Examples</a> ·
   <a href="https://discord.spider.cloud">Discord</a>
 </p>
 
-Give Spider a URL and it crawls the site, handing you each page as it lands. With [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=intro), requests go out through Spider's proxies, with exits in 199+ countries, and Spider runs the browsers for pages that need them. You write Rust and get markdown back.
+Give Spider a URL and it crawls the site, handing you each page as it lands. It comes in two forms with the same API:
 
-You can also [run the crawler on your own machine](#run-it-locally), free and without an API key.
+- [**Spider Cloud**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=intro) is the hosted one. Requests go out through Spider's proxies, with exits in 199+ countries, and Spider runs the browsers for pages that need them.
+- **Open source Spider** is the MIT licensed crawler you install. It runs on your machine, free and without an API key.
 
-## Quickstart
+You move a crawl between them with one call.
 
-[**Get an API key**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=cta), no card required, then add the crate:
+## Install
 
 ```sh
-cargo add spider --features spider_cloud
+cargo add spider                # Rust
+pip install spider_rs           # Python
+npm install @spider-rs/spider-rs  # Node.js
 ```
 
+## Crawl with Spider Cloud
+
+[**Get an API key**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=cta), no card required, and set it as `SPIDER_CLOUD_API_KEY`. These examples print a site as markdown.
+
+Python:
+
+```python
+from spider_rs import Website
+
+website = Website("https://example.com").with_budget({"*": 10})
+website.with_spider_cloud(return_format="markdown")
+website.crawl(lambda page: print(page.url, page.content))
+```
+
+Node.js:
+
+```js
+import { Website } from '@spider-rs/spider-rs'
+
+const website = new Website('https://example.com')
+  .withBudget({ '*': 10 })
+  .withSpiderCloud({ returnFormat: 'markdown' })
+
+await website.crawl((_err, page) => console.log(page.url, page.content))
+```
+
+Rust:
+
 ```rust
-use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, SpiderCloudReturnFormat};
+use spider::configuration::SpiderCloudConfig;
 use spider::{tokio, website::Website};
 
 #[tokio::main]
 async fn main() {
-    let cloud = SpiderCloudConfig::new("YOUR_API_KEY")
-        .with_mode(SpiderCloudMode::Smart)
-        .with_return_format(SpiderCloudReturnFormat::Markdown);
+    let cloud = SpiderCloudConfig::from_env()
+        .expect("set SPIDER_CLOUD_API_KEY")
+        .with_return_format("markdown");
 
     let mut website = Website::new("https://example.com")
         .with_limit(10)
@@ -61,15 +94,11 @@ async fn main() {
 }
 ```
 
-`Smart` mode sends each request through Spider's proxies. When that fetch fails, it hands the page to the scrape API, which can render it in a browser. Pages come back as markdown, ready for a model or a vector store.
+Each request goes through Spider's proxies. When a site blocks one, Spider sends that page to the scrape API, which can render it in a browser. [Spider Cloud from the packages](https://github.com/spider-rs/spider/blob/main/docs/cloud.md) lists the modes and what each one bills.
 
 ## Run it locally
 
-Local crawls are free, MIT licensed and need no API key. The crate fetches over plain HTTP, and with the `chrome` feature it renders pages that need JavaScript in headless Chrome. On an Apple M1 Max it crawled 100,000 pages over loopback in 3.9 seconds. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the setup.
-
-```sh
-cargo add spider
-```
+Leave out the Spider Cloud call and the same code crawls from your machine. The crawler fetches over plain HTTP, and it can render pages that need JavaScript in headless Chrome. On an Apple M1 Max it crawled 100,000 pages over loopback in 3.9 seconds. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the setup.
 
 ```rust
 use spider::{tokio, website::Website};
@@ -91,29 +120,27 @@ async fn main() {
 }
 ```
 
-Spider finds the links, fetches them concurrently and hands you each page the moment it lands. It stops when the site runs out or a limit you set is reached.
+Spider finds the links, fetches them concurrently and stops when the site runs out or a limit you set is reached. Having `SPIDER_CLOUD_API_KEY` in your environment does not turn the cloud on.
 
 ## What runs where
 
-| | The crate, on your machine | Spider Cloud |
+| | Open source, on your machine | Spider Cloud |
 |---|---|---|
 | Crawl, follow links, stream pages | Yes | Yes |
-| Pages that need JavaScript | Your own Chrome, with the `chrome` feature | Browsers run on Spider's side |
+| Pages that need JavaScript | Your own Chrome | Browsers run on Spider's side |
 | Proxies | Bring your own | In every request, exits in 199+ countries |
 | Scale | One machine, or your own `spider_worker` hosts | Managed, nothing to run |
 | Price | Free, MIT licensed | Pay as you go, with cost set by the site and its tier. Unlimited from $40 a month. |
 
 The [open source and cloud comparison](https://spider.cloud/open-source-vs-cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table) has the measured difference, and [pricing](https://spider.cloud/pricing/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table-pricing) has the rates.
 
-## Install
+## Other ways to run it
 
 | You want | Run |
 |---|---|
-| Rust library | `cargo add spider` |
 | Command-line tool | `cargo install spider_cli` |
-| Node.js package | `npm i @spider-rs/spider-rs` |
-| Python package | `pip install spider_rs` |
 | MCP server | `cargo install spider_mcp` |
+| Only the Spider Cloud API, with no local crawler | `pip install spider-client` or `npm install @spider-cloud/spider-client` |
 
 ## What it does
 
@@ -148,6 +175,7 @@ Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in 
 
 ## Learn more
 
+- Get started with [Rust](https://github.com/spider-rs/spider/blob/main/docs/quickstart/rust.md), [Python](https://github.com/spider-rs/spider/blob/main/docs/quickstart/python.md) or [Node.js](https://github.com/spider-rs/spider/blob/main/docs/quickstart/javascript.md)
 - [73 runnable examples](https://github.com/spider-rs/spider/tree/main/examples)
 - [API docs](https://docs.rs/spider) on docs.rs
 - [Guides](https://spider.cloud/guides/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-guides) for recipes and integrations

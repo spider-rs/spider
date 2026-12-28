@@ -1,0 +1,6 @@
+/target
+/dist
+.venv
+__pycache__
+*.so
+*.pyd
