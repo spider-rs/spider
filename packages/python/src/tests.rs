@@ -173,6 +173,39 @@ fn a_slow_callback_gets_every_page() {
   });
 }
 
+#[test]
+fn stop_ends_a_crawl_from_its_callback() {
+  let (_turn, server) = start();
+  let url = format!("{}/many", server.url);
+  Python::with_gil(|py| {
+    for method in ["crawl", "scrape"] {
+      let site = website(py, &url);
+      let own = site.clone().unbind();
+      let calls = Arc::new(Mutex::new(0));
+      let seen = calls.clone();
+      let f = on_page(py, move |page| {
+        let count = {
+          let mut calls = seen.lock().unwrap();
+          *calls += 1;
+          *calls
+        };
+        if count == 20 {
+          assert!(own.bind(page.py()).call_method0("stop")?.extract::<bool>()?);
+        }
+        Ok(())
+      });
+      site.call_method1(method, (f,)).unwrap();
+      assert_eq!(*calls.lock().unwrap(), 20);
+      assert!(len(&site, "get_links") > 0);
+
+      // The site can be crawled again.
+      let (f, urls) = keep(py, |page| page.getattr("url")?.extract::<String>());
+      website(py, &url).call_method1(method, (f,)).unwrap();
+      assert_eq!(urls.lock().unwrap().len(), 1501);
+    }
+  });
+}
+
 /// Runs in a process of its own, started by the next test.
 #[test]
 #[ignore]
