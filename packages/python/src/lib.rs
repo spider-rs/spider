@@ -1,11 +1,6 @@
 #![deny(clippy::all)]
 
 use pyo3::prelude::*;
-use spider::lazy_static::lazy_static;
-
-lazy_static! {
-  pub static ref BUFFER: usize = (num_cpus::get() * 20).max(88);
-}
 
 pub mod npage;
 pub mod nwebsite;
@@ -13,6 +8,9 @@ pub mod page;
 pub mod shortcut;
 pub mod utils;
 pub mod website;
+
+#[cfg(test)]
+mod tests;
 
 pub use npage::{new_page, page_title, NPage};
 pub use nwebsite::NWebsite;

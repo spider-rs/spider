@@ -1,0 +1,28 @@
+[package]
+name = "spider_agent_types"
+version.workspace = true
+authors.workspace = true
+description = "Pure data types and constants for spider_agent automation. Zero heavy dependencies."
+repository.workspace = true
+readme = "README.md"
+keywords = ["agent", "llm", "automation", "web", "types"]
+categories = ["web-programming", "data-structures"]
+license.workspace = true
+documentation = "https://docs.rs/spider_agent_types"
+homepage.workspace = true
+edition.workspace = true
+
+[badges]
+maintenance = { status = "actively-developed" }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+aho-corasick = "1"
+memchr = "2"
+
+# Model capabilities detection (lightweight)
+llm_models_spider = "0.1.9"
+
+[dev-dependencies]
+serde_json = "1"

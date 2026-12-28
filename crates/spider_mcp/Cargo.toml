@@ -1,0 +1,48 @@
+[package]
+name = "spider_mcp"
+version.workspace = true
+authors.workspace = true
+description = "MCP (Model Context Protocol) server exposing Spider web crawler capabilities as tools."
+repository.workspace = true
+readme = "README.md"
+keywords = ["crawler", "spider", "mcp", "scraper"]
+categories = ["web-programming", "command-line-utilities"]
+license.workspace = true
+documentation = "https://docs.rs/spider_mcp"
+homepage.workspace = true
+include = ["src/*", "LICENSE", "README.md"]
+edition.workspace = true
+
+[dependencies]
+rmcp = { version = "3", features = ["server", "transport-async-rw"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+env_logger = "0.11"
+log = "0.4"
+dashmap = "6"
+uuid = { version = "1", features = ["v4"] }
+
+[dependencies.spider]
+workspace = true
+features = ["tokio_io_std", "sync", "serde", "cookies"]
+
+[dependencies.spider_transformations]
+version = "2"
+
+[[bin]]
+name = "spider-mcp"
+path = "src/main.rs"
+doc = false
+
+[features]
+default = ["chrome", "spider_cloud"]
+chrome = ["spider/chrome"]
+chrome_screenshot = ["chrome"]
+smart = ["spider/smart"]
+spider_cloud = ["spider/spider_cloud"]
+search = []
+search_serper = ["search", "spider/search_serper"]
+search_brave = ["search", "spider/search_brave"]
+full = ["chrome_screenshot", "smart", "spider_cloud", "search_serper"]

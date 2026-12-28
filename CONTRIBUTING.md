@@ -33,19 +33,24 @@ cargo test --features chrome
 ### Project Structure
 
 ```
-spider/              Core crawling library (Website, Page, Configuration)
-spider_agent/        AI-powered web automation agent (LLM integration, skills)
-spider_cli/          Command-line interface
-spider_worker/       Distributed crawling worker
-spider_utils/        CSS/XPath scraping utilities
-spider_agent_html/   HTML extraction for agent pipelines
-spider_agent_types/  Shared types for the agent crate
-packages/python/     Python package, spider_rs
-packages/node/       Node.js package, @spider-rs/spider-rs
-docs/                Guides
-examples/            73 runnable examples covering most features
-benches/             Criterion benchmarks
+crates/
+  spider/              Core crawling library (Website, Page, Configuration)
+  spider_cli/          Command-line interface
+  spider_mcp/          MCP server
+  spider_worker/       Distributed crawling worker
+  spider_utils/        CSS/XPath scraping utilities
+  spider_agent/        AI-powered web automation agent (LLM integration, skills)
+  spider_agent_html/   HTML extraction for agent pipelines
+  spider_agent_types/  Shared types for the agent crate
+packages/
+  python/              Python package, spider_rs
+  node/                Node.js package, @spider-rs/spider-rs
+docs/                  Guides
+examples/              73 runnable examples covering most features
+benches/               Criterion benchmarks
 ```
+
+Every crate takes its version from `[workspace.package]` in the root `Cargo.toml`. For a new version, change it there, in `[workspace.dependencies]` below it, and in `packages/`. `cargo xtask crates` publishes the crates and stops when a version differs. `cargo xtask` lists the commands that build and publish the Python and Node.js packages.
 
 ## How to Contribute
 
@@ -88,7 +93,7 @@ Open an issue describing:
 Spider uses feature flags extensively. When adding new functionality:
 
 - Gate optional dependencies behind a feature flag
-- Add the flag to `spider/Cargo.toml` with a descriptive comment
+- Add the flag to `crates/spider/Cargo.toml` with a descriptive comment
 - Document the flag in the crate's README if it's user-facing
 - Make sure the default feature set still compiles: `cargo check --no-default-features`
 
@@ -105,6 +110,10 @@ cargo test -p spider_cli
 # Run tests with a specific feature
 cargo test --features chrome
 cargo test --features cache
+
+# Test the Python and Node.js packages
+(cd packages/python && cargo test)
+(cd packages/node && npm install && npm run build:debug && cargo test)
 
 # Run benchmarks
 cargo bench

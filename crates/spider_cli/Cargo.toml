@@ -1,0 +1,65 @@
+[package]
+name = "spider_cli"
+version.workspace = true
+authors.workspace = true
+description = "The fastest web crawler CLI written in Rust."
+repository.workspace = true
+readme = "README.md"
+keywords = ["crawler", "spider", "spider_cli"]
+categories = ["web-programming", "command-line-utilities"]
+license.workspace = true
+documentation = "https://docs.rs/spider"
+homepage.workspace = true
+include = ["src/*", "LICENSE", "README.md"]
+edition.workspace = true
+
+[badges]
+maintenance = { status = "as-is" }
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+env_logger = "0.11"
+serde_json = "1"
+percent-encoding = "2"
+unicode-normalization = "0.1"
+tokio = { version = "1", features = ["fs", "io-util", "rt-multi-thread", "macros", "net"] }
+# `spider login` — browser OAuth 2.1 + PKCE sign-in.
+reqwest = { version = "0.13", features = ["json"] }
+base64 = "0.22"
+sha2 = "0.10"
+getrandom = "0.2"
+
+[build-dependencies]
+quote = "1"
+failure_derive = "0.1.8"
+
+[dependencies.spider]
+workspace = true
+features = ["tokio_io_std", "sync", "serde", "cookies"]
+
+[dependencies.spider_transformations]
+version = "2"
+
+[[bin]]
+name = "spider"
+path = "src/main.rs"
+doc = false
+
+[features]
+default = ["status_code", "chrome", "warc", "spider_cloud"]
+spider_cloud = ["spider/spider_cloud"]
+warc = ["spider/warc"]
+jemalloc = ["tikv-jemallocator"]
+mimalloc = ["dep:mimalloc"]
+regex = ["spider/regex"]
+chrome_intercept = ["spider/chrome_intercept"]
+chrome = ["spider/chrome"]
+smart = ["spider/smart"]
+headers = ["spider/headers"]
+time = ["spider/time"]
+status_code = []
+remote_addr = ["spider/remote_addr"]
+
+[target.'cfg(all(not(windows), not(target_os = "android"), not(target_env = "musl")))'.dependencies]
+tikv-jemallocator = { version = "0.6", optional = true }
+mimalloc = { version = "0.1", optional = true, default-features = false }

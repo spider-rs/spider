@@ -1,0 +1,42 @@
+[package]
+name = "spider_worker"
+version.workspace = true
+authors.workspace = true
+description = "The fastest web crawler as a worker or proxy."
+repository.workspace = true
+readme = "README.md"
+keywords = ["crawler", "spider", "spider_cli"]
+categories = ["web-programming"]
+license.workspace = true
+documentation = "https://docs.rs/spider"
+homepage.workspace = true
+include = ["src/*", "LICENSE", "README.md"]
+edition.workspace = true
+
+[badges]
+maintenance = { status = "as-is" }
+
+[dependencies]
+warp = "0.4"
+lazy_static = "1"
+env_logger = "0.11"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
+tokio-rustls = { version = "0.26", optional = true }
+rustls-pemfile = { version = "2", optional = true }
+
+[dependencies.spider]
+workspace = true
+features = ["serde", "flexbuffers"]
+
+[features]
+default = []
+scrape = []
+tls = ["tokio-rustls", "rustls-pemfile"]
+full_resources = ["spider/full_resources"]
+cache = ["spider/cache"]
+headers = ["spider/decentralized_headers", "spider/headers"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+tempfile = "3"

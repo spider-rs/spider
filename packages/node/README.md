@@ -32,7 +32,7 @@ npm run build:debug
 npm test
 ```
 
-The tests also need Python 3, which runs the test server.
+The build writes `index.js` and `index.d.ts`. The tests are in Rust and run scripts in Node.js.
 
 ## License
 

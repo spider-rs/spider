@@ -3879,7 +3879,7 @@ dependencies = [
 
 [[package]]
 name = "spider"
-version = "2.55.0"
+version = "2.55.1"
 dependencies = [
  "ahash",
  "aho-corasick",
@@ -3970,7 +3970,7 @@ dependencies = [
 
 [[package]]
 name = "spider_agent_types"
-version = "2.55.0"
+version = "2.55.1"
 dependencies = [
  "aho-corasick",
  "llm_models_spider",
@@ -4015,10 +4015,9 @@ dependencies = [
 
 [[package]]
 name = "spider_rs"
-version = "2.55.0"
+version = "2.55.1"
 dependencies = [
  "indexmap",
- "num_cpus",
  "openssl",
  "openssl-sys",
  "pyo3",

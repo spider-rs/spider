@@ -1,13 +1,16 @@
 [package]
 edition = "2024"
 name = "spider-rs_spider-rs"
-version = "2.55.0"
+version = "2.55.1"
 description = "Node.js bindings for spider."
 repository = "https://github.com/spider-rs/spider"
 publish = false
 
 [lib]
 crate-type = ["cdylib"]
+# Only Node.js can load it, so the tests are in tests/.
+test = false
+doctest = false
 
 [dependencies]
 openssl = { version = "0.10", optional = true }
@@ -15,10 +18,9 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 indexmap = "2"
 napi = { version = "2", default-features = false, features = ["napi4", "async", "tokio_rt", "serde-json"] }
 napi-derive = "2"
-num_cpus = "1"
 serde = "1"
 serde_json = "1"
-spider = { path = "../../spider", default-features = false, features = [
+spider = { path = "../../crates/spider", default-features = false, features = [
     "spider_cloud",
     "cron", 
     "regex", 
@@ -48,6 +50,9 @@ spider_scraper = "0.1"
 [features]
 default = []
 vendored-openssl = ["openssl/vendored"]
+
+[dev-dependencies]
+serde_json = "1"
 
 [build-dependencies]
 napi-build = "2"

@@ -1,64 +1,19 @@
-use crate::{new_page, pydict_to_json_value, NPage, BUFFER};
+use crate::{new_page, pydict_to_json_value, NPage};
 use indexmap::IndexMap;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use pyo3_async_runtimes::tokio::get_runtime;
 use spider::compact_str::CompactString;
-use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector};
-use spider::tokio::sync::broadcast::Receiver;
-use spider::tokio::sync::broadcast::error::{RecvError, TryRecvError};
-use spider::tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use spider::configuration::{
+  SpiderCloudConfig, SpiderCloudMode, WaitForDelay, WaitForIdleNetwork, WaitForSelector,
+};
+use spider::tokio::sync::mpsc::UnboundedReceiver;
 use spider::tokio::sync::oneshot;
 use spider::tokio::task::JoinHandle;
 use spider::utils::shutdown;
 use std::future::Future;
 use std::time::Duration;
-
-/// Move pages to a queue with no limit, so a slow callback never loses one.
-/// The queue ends when the crawl's channel closes, or once `done` resolves and
-/// every page already sent has been moved.
-pub fn queue(
-  mut pages: Receiver<spider::page::Page>,
-  done: impl Future<Output = ()> + Send + 'static,
-) -> UnboundedReceiver<spider::page::Page> {
-  let (tx, rx) = unbounded_channel();
-
-  get_runtime().spawn(async move {
-    spider::tokio::pin!(done);
-
-    loop {
-      let page = spider::tokio::select! {
-        biased;
-        page = pages.recv() => page,
-        _ = &mut done => break,
-      };
-      match page {
-        Ok(page) => {
-          if tx.send(page).is_err() {
-            return;
-          }
-        }
-        Err(RecvError::Lagged(_)) => continue,
-        Err(RecvError::Closed) => return,
-      }
-    }
-
-    loop {
-      match pages.try_recv() {
-        Ok(page) => {
-          if tx.send(page).is_err() {
-            return;
-          }
-        }
-        Err(TryRecvError::Lagged(_)) => continue,
-        Err(_) => return,
-      }
-    }
-  });
-
-  rx
-}
 
 /// Call back with a page. The crawl goes on after an exception, so print it.
 fn call_back(callback: &PyObject, page: NPage, with_id: bool) {
@@ -76,13 +31,11 @@ fn call_back(callback: &PyObject, page: NPage, with_id: bool) {
 
 /// Call back with each page of a crawl that runs elsewhere.
 fn listen(
-  pages: Receiver<spider::page::Page>,
+  mut pages: UnboundedReceiver<spider::page::Page>,
   raw_content: bool,
   callback: PyObject,
   with_id: bool,
 ) -> JoinHandle<()> {
-  let mut pages = queue(pages, std::future::pending());
-
   get_runtime().spawn(async move {
     while let Some(res) = pages.recv().await {
       call_back(&callback, new_page(&res, raw_content), with_id);
@@ -94,14 +47,11 @@ fn listen(
 /// and the callback has had every page. Call it without the GIL.
 async fn deliver(
   crawl: impl Future<Output = ()>,
-  pages: Receiver<spider::page::Page>,
+  mut pages: UnboundedReceiver<spider::page::Page>,
   raw_content: bool,
   callback: &PyObject,
 ) {
-  let (done, is_done) = oneshot::channel::<()>();
-  let mut pages = queue(pages, async {
-    let _ = is_done.await;
-  });
+  let (done, mut is_done) = oneshot::channel::<()>();
 
   spider::tokio::join!(
     async move {
@@ -109,8 +59,19 @@ async fn deliver(
       drop(done);
     },
     async {
-      while let Some(res) = pages.recv().await {
-        call_back(callback, new_page(&res, raw_content), false);
+      let mut crawling = true;
+      loop {
+        spider::tokio::select! {
+          page = pages.recv() => match page {
+            Some(res) => call_back(callback, new_page(&res, raw_content), false),
+            None => break,
+          },
+          _ = &mut is_done, if crawling => {
+            crawling = false;
+            // The pages already sent can still be read.
+            pages.close();
+          }
+        }
       }
     }
   );
@@ -172,7 +133,7 @@ impl Website {
 
   /// subscribe and add an event listener.
   pub fn subscribe(mut slf: PyRefMut<'_, Self>, on_page_event: PyObject) -> u32 {
-    let pages = slf.inner.subscribe(*BUFFER / 2);
+    let pages = slf.inner.subscribe_unbounded();
     let handle = listen(pages, slf.raw_content, on_page_event, true);
 
     // always return the highest value as the next id.
@@ -280,7 +241,7 @@ impl Website {
         if background {
           let mut website = slf.inner.clone();
           let rt = get_runtime();
-          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback, false);
+          let handle = listen(website.subscribe_unbounded(), raw_content, callback, false);
 
           let crawl_id = match slf.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -303,7 +264,7 @@ impl Website {
           slf.crawl_handles.insert(crawl_id, crawl_handle);
           slf.subscription_handles.insert(id, handle);
         } else {
-          let rx2 = slf.inner.subscribe(*BUFFER / 2);
+          let rx2 = slf.inner.subscribe_unbounded();
 
           let py = slf.py();
           let website = &mut slf.inner;
@@ -383,7 +344,7 @@ impl Website {
         if background {
           let mut website = slf.inner.clone();
           let rt = get_runtime();
-          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback, false);
+          let handle = listen(website.subscribe_unbounded(), raw_content, callback, false);
 
           let crawl_id = match slf.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -402,7 +363,7 @@ impl Website {
           slf.crawl_handles.insert(crawl_id, crawl_handle);
           slf.subscription_handles.insert(id, handle);
         } else {
-          let rx2 = slf.inner.subscribe(*BUFFER / 2);
+          let rx2 = slf.inner.subscribe_unbounded();
 
           let py = slf.py();
           let website = &mut slf.inner;
@@ -474,7 +435,7 @@ impl Website {
         if background {
           let mut website = slf.inner.clone();
           let rt = get_runtime();
-          let handle = listen(website.subscribe(*BUFFER / 2), raw_content, callback, false);
+          let handle = listen(website.subscribe_unbounded(), raw_content, callback, false);
 
           let crawl_id = match slf.crawl_handles.last() {
             Some(handle) => handle.0 + 1,
@@ -497,7 +458,7 @@ impl Website {
           slf.crawl_handles.insert(crawl_id, crawl_handle);
           slf.subscription_handles.insert(id, handle);
         } else {
-          let rx2 = slf.inner.subscribe(*BUFFER / 2);
+          let rx2 = slf.inner.subscribe_unbounded();
 
           let py = slf.py();
           let website = &mut slf.inner;
@@ -562,7 +523,7 @@ impl Website {
 
     let cron_handle = match on_page_event {
       Some(callback) => {
-        let pages = slf.inner.subscribe(*BUFFER / 2);
+        let pages = slf.inner.subscribe_unbounded();
         Some(listen(pages, slf.raw_content, callback, false))
       }
       _ => None,
