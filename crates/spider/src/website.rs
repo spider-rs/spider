@@ -534,13 +534,11 @@ macro_rules! chrome_page_fetch {
                 // every URL that was attempted instead of a silent drop.
                 // request_timeout is meant to cancel waits — it should not
                 // swallow the subscriber notification.
-                if $shared.2.is_some() {
-                    let mut resp = crate::utils::PageResponse::default();
-                    resp.status_code = reqwest::StatusCode::GATEWAY_TIMEOUT;
-                    let mut synthetic = crate::page::build($target_url, resp);
-                    synthetic.should_retry = false;
-                    channel_send_page(&$shared.2, synthetic, &$shared.4).await;
-                }
+                let mut resp = crate::utils::PageResponse::default();
+                resp.status_code = reqwest::StatusCode::GATEWAY_TIMEOUT;
+                let mut synthetic = crate::page::build($target_url, resp);
+                synthetic.should_retry = false;
+                channel_send_page(&$shared.2, synthetic, &$shared.4).await;
                 None
             }
         }
@@ -650,13 +648,11 @@ macro_rules! chrome_page_fetch_on {
                 // every attempted URL produces a Page event. The primary
                 // path independently may have sent its own Page; broadcast
                 // delivers both to subscribers, matching the normal race.
-                if $shared.2.is_some() {
-                    let mut resp = crate::utils::PageResponse::default();
-                    resp.status_code = reqwest::StatusCode::GATEWAY_TIMEOUT;
-                    let mut synthetic = crate::page::build($target_url, resp);
-                    synthetic.should_retry = false;
-                    channel_send_page(&$shared.2, synthetic, &$shared.4).await;
-                }
+                let mut resp = crate::utils::PageResponse::default();
+                resp.status_code = reqwest::StatusCode::GATEWAY_TIMEOUT;
+                let mut synthetic = crate::page::build($target_url, resp);
+                synthetic.should_retry = false;
+                channel_send_page(&$shared.2, synthetic, &$shared.4).await;
                 None
             }
         }
@@ -13146,9 +13142,7 @@ impl Website {
                                 pages.push(page.clone());
                             };
 
-                            if shared.0.is_some() {
-                                channel_send_page(&shared.0, page, &shared.1).await;
-                            }
+                            channel_send_page(&shared.0, page, &shared.1).await;
                         }
 
                         pages
@@ -15692,6 +15686,9 @@ impl Website {
     /// them as they arrive on a large crawl. The receiver ends when the website
     /// is dropped or [`Self::unsubscribe`] is called.
     ///
+    /// [`Self::subscribe_guard`] does not wait for this reader. To use a page's
+    /// browser tab after the crawl, read it with [`Self::subscribe`].
+    ///
     /// # Example
     ///
     /// ```no_run
@@ -16603,6 +16600,7 @@ pub(crate) struct ChannelGuardInner {
     /// Whether the guard is active. When `false`, `lock()` returns immediately.
     active: AtomicBool,
     /// Whether the guard only holds readers. Nobody calls `inc` on it.
+    #[cfg_attr(not(feature = "sync"), allow(dead_code))]
     readers_only: bool,
     /// Monotonically increasing count of pages sent into the channel.
     sent: AtomicUsize,
