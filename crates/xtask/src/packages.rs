@@ -426,7 +426,10 @@ pub fn check(dir: &Path) -> Result<(String, Vec<PathBuf>)> {
             problems.push(format!("{name} is not the file that was built"));
         }
         let mut zip = zip::ZipArchive::new(fs::File::open(wheel)?)?;
-        let names: Vec<String> = zip.file_names().map(str::to_string).collect();
+        let names = zip
+            .file_names()
+            .map(|n| Ok(n?.into_owned()))
+            .collect::<Result<Vec<String>>>()?;
         let native: Vec<&String> = names
             .iter()
             .filter(|n| n.ends_with(".so") || n.ends_with(".pyd"))
