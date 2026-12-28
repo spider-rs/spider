@@ -111,13 +111,16 @@ def build(targets):
     for target in targets:
         platform, wheel, _ = TARGETS[target]
         linux = "linux" in target
-        node = ["npx", "napi", "build", "--platform", "--release", "--target", target]
-        if linux:
-            node += ["--features", "vendored-openssl", "--zig", "--zig-abi-suffix", GLIBC]
         env = windows_env(target) if "windows" in target and sys.platform != "win32" else None
-        run(*node, cwd=NODE, env=env)
         files = [dist / f"spider-rs.{platform}.node"]
-        shutil.copy2(NODE / files[0].name, files[0])
+        if linux:
+            # Not `napi build --zig`: its wrapper drops the quotes in compiler flags.
+            # The files napi generates are the same on every platform.
+            run("cargo-zigbuild", "zigbuild", "--release", "--target", f"{target}.{GLIBC}", cwd=NODE)
+            shutil.copy2(NODE / "target" / target / "release/libspider_rs_spider_rs.so", files[0])
+        else:
+            run("npx", "napi", "build", "--platform", "--release", "--target", target, cwd=NODE, env=env)
+            shutil.copy2(NODE / files[0].name, files[0])
         if wheel:
             py = ["maturin", "build", "--release", "--target", target, "--out", dist]
             if linux:
