@@ -1,7 +1,7 @@
 [package]
 edition = "2021"
 name = "spider_rs"
-version = "2.55.1"
+version = "2.55.2"
 repository = "https://github.com/spider-rs/spider"
 license = "MIT"
 description = "Python bindings for spider."

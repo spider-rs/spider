@@ -36,7 +36,7 @@ cargo add spider                # Rust
 npm install @spider-rs/spider-rs  # Node.js
 
 # Python
-pip install spider_rs --find-links https://github.com/spider-rs/spider/releases/expanded_assets/v2.55.1
+pip install spider_rs --find-links https://github.com/spider-rs/spider/releases/expanded_assets/v2.55.2
 ```
 
 The Python packages are on GitHub Releases. PyPI still has an older version, so keep `--find-links` in the command.

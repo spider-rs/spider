@@ -1,6 +1,6 @@
 {
   "name": "@spider-rs/spider-rs-win32-arm64-msvc",
-  "version": "2.55.1",
+  "version": "2.55.2",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/spider-rs/spider.git",

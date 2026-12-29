@@ -8,7 +8,7 @@ include = ["spider_rs.pyi", "py.typed"]
 
 [project]
 name = "spider_rs"
-version = "2.55.1"
+version = "2.55.2"
 description = "Crawl and scrape the web from Python, on your own machine or on Spider Cloud."
 readme = "README.md"
 license = { file = "LICENSE" }

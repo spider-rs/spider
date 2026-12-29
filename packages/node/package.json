@@ -1,6 +1,6 @@
 {
   "name": "@spider-rs/spider-rs",
-  "version": "2.55.1",
+  "version": "2.55.2",
   "main": "index.js",
   "types": "index.d.ts",
   "napi": {
@@ -52,12 +52,12 @@
     "index.d.ts"
   ],
   "optionalDependencies": {
-    "@spider-rs/spider-rs-darwin-arm64": "2.55.1",
-    "@spider-rs/spider-rs-darwin-x64": "2.55.1",
-    "@spider-rs/spider-rs-linux-arm64-gnu": "2.55.1",
-    "@spider-rs/spider-rs-linux-x64-gnu": "2.55.1",
-    "@spider-rs/spider-rs-win32-arm64-msvc": "2.55.1",
-    "@spider-rs/spider-rs-win32-ia32-msvc": "2.55.1",
-    "@spider-rs/spider-rs-win32-x64-msvc": "2.55.1"
+    "@spider-rs/spider-rs-darwin-arm64": "2.55.2",
+    "@spider-rs/spider-rs-darwin-x64": "2.55.2",
+    "@spider-rs/spider-rs-linux-arm64-gnu": "2.55.2",
+    "@spider-rs/spider-rs-linux-x64-gnu": "2.55.2",
+    "@spider-rs/spider-rs-win32-arm64-msvc": "2.55.2",
+    "@spider-rs/spider-rs-win32-ia32-msvc": "2.55.2",
+    "@spider-rs/spider-rs-win32-x64-msvc": "2.55.2"
   }
 }

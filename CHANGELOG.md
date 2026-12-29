@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## v2.55.2
 
 1. fix(python): `website.stop()` works from the function you pass to `crawl`, `crawl_smart` or `scrape`. Before this it raised `RuntimeError: Already borrowed` and the crawl went on.
 

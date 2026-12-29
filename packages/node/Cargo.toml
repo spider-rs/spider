@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "spider-rs_spider-rs"
-version = "2.55.1"
+version = "2.55.2"
 description = "Node.js bindings for spider."
 repository = "https://github.com/spider-rs/spider"
 publish = false
