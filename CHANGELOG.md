@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v2.55.3
+
+1. docs: the README, the crate docs and the quickstarts open with crawling on Spider Cloud, with no proxies or browsers to run. Local crawling follows.
+2. docs: new examples for the proxies alone, the API, a whole site saved as markdown, screenshots from a remote browser, and search.
+3. This release has no code changes. The Python and Node.js packages are the same as 2.55.2, so 2.55.2 stays the published version of both.
+
 ## v2.55.2
 
 1. fix(python): `website.stop()` works from the function you pass to `crawl`, `crawl_smart` or `scrape`. Before this it raised `RuntimeError: Already borrowed` and the crawl went on.

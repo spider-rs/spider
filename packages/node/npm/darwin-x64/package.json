@@ -1,6 +1,6 @@
 {
   "name": "@spider-rs/spider-rs-darwin-x64",
-  "version": "2.55.2",
+  "version": "2.55.3",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/spider-rs/spider.git",

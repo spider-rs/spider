@@ -3676,7 +3676,7 @@ dependencies = [
 
 [[package]]
 name = "spider"
-version = "2.55.2"
+version = "2.55.3"
 dependencies = [
  "ahash",
  "aho-corasick",
@@ -3765,7 +3765,7 @@ dependencies = [
 
 [[package]]
 name = "spider-rs_spider-rs"
-version = "2.55.2"
+version = "2.55.3"
 dependencies = [
  "futures-util",
  "indexmap",
@@ -3781,7 +3781,7 @@ dependencies = [
 
 [[package]]
 name = "spider_agent_types"
-version = "2.55.2"
+version = "2.55.3"
 dependencies = [
  "aho-corasick",
  "llm_models_spider",
