@@ -52,7 +52,8 @@ async fn main() {
                 continue;
             }
 
-            let path = create_output_path(&PathBuf::from("./storage/"), page.get_url(), ".md").await;
+            let path =
+                create_output_path(&PathBuf::from("./storage/"), page.get_url(), ".md").await;
 
             match tokio::fs::write(&path, markdown).await {
                 Ok(_) => {

@@ -175,7 +175,7 @@ Spider finds the links, fetches them concurrently and stops when the site runs o
 | Pages that need JavaScript | Your own Chrome | Browsers run on Spider's side |
 | Proxies | Bring your own | In every request, exits in 199+ countries |
 | Scale | One machine, or your own `spider_worker` hosts | Managed, nothing to run |
-| Price | Free, MIT licensed | Pay as you go, with cost set by the site and its tier. Unlimited from $40 a month. |
+| Price | Free, MIT licensed | Pay as you go, with cost set by the site and its tier. Unlimited from $50 a month. |
 
 The [open source and cloud comparison](https://spider.cloud/open-source-vs-cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table) has the measured difference, and [pricing](https://spider.cloud/pricing/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=table-pricing) has the rates.
 
