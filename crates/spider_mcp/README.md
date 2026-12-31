@@ -43,9 +43,9 @@ cargo install spider_mcp --no-default-features
 
 ## Usage
 
-### With Spider Cloud
+### Crawl without running proxies or browsers
 
-Set `SPIDER_API_KEY` to route all crawling through [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=spider-mcp) (managed proxies and hosted browsers):
+Set `SPIDER_API_KEY` and every crawl goes through [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=spider-mcp), which supplies the proxies and the browsers:
 
 ```json
 {

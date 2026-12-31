@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="200" viewBox="0 0 820 200" role="img" aria-label="Spider. A web crawler and scraper in Rust. The engine behind Spider Cloud.">
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="200" viewBox="0 0 820 200" role="img" aria-label="Spider. A web crawler and scraper in Rust. On your machine or on Spider Cloud.">
 <rect width="820" height="200" rx="14" fill="#ffffff"/>
 <path d="M500.0 100.0C540.0 100.0 540.0 26.0 580.0 26.0" fill="none" stroke="#d0d7de" stroke-width="1.25"/>
 <path d="M500.0 100.0C540.0 100.0 540.0 100.0 580.0 100.0" fill="none" stroke="#d0d7de" stroke-width="1.25"/>
@@ -50,5 +50,5 @@
 <g transform="translate(36 52) scale(2.1)" fill="#16a34a"><path fill-rule="evenodd" d="M20.646 5.196A2.25 2.25 0 0 0 17.199 2.304L15.447 4.391A4.5 4.5 0 0 1 8.553 4.391L6.801 2.304A2.25 2.25 0 0 0 3.354 5.196L8.697 11.564A4.5 4.5 0 0 1 9.75 14.457L9.75 20.25A2.25 2.25 0 0 0 14.25 20.25L14.25 14.457A4.5 4.5 0 0 1 15.303 11.564L20.646 5.196Z"/></g>
 <text x="100" y="92" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.5" fill="#0b0f0c">Spider</text>
 <text x="38" y="138" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" fill="#57606a">A web crawler and scraper in Rust.</text>
-<text x="38" y="164" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" fill="#57606a">The engine behind Spider Cloud.</text>
+<text x="38" y="164" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" fill="#57606a">On your machine or on Spider Cloud.</text>
 </svg>

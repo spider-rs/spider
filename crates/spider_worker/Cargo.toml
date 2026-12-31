@@ -2,7 +2,7 @@
 name = "spider_worker"
 version.workspace = true
 authors.workspace = true
-description = "The fastest web crawler as a worker or proxy."
+description = "The Spider web crawler as a worker or proxy."
 repository.workspace = true
 readme = "README.md"
 keywords = ["crawler", "spider", "spider_cli"]

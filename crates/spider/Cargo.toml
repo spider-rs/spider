@@ -2,11 +2,11 @@
 name = "spider"
 version.workspace = true
 authors.workspace = true
-description = "A web crawler and scraper in Rust."
+description = "Crawl and scrape websites from Rust, on your machine or through Spider Cloud proxies and remote browsers."
 repository.workspace = true
 readme = "../../README.md"
-keywords = ["crawler", "spider", "scraper", "web-scraping", "headless-chrome"]
-categories = ["web-programming", "command-line-utilities"]
+keywords = ["crawler", "spider", "scraper", "web-scraping", "proxy"]
+categories = ["web-programming", "web-programming::http-client"]
 license.workspace = true
 documentation = "https://docs.rs/spider"
 homepage.workspace = true

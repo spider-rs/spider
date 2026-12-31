@@ -3,6 +3,40 @@
 First `git clone https://github.com/spider-rs/spider.git` and `cd spider`. Use the release flag for the best performance `--release` when running the examples below.
 For the chrome examples, run the [headless-browser](https://github.com/spider-rs/headless-browser) project as a headless Docker container, or launch your own local [chrome-headless-shell](https://developer.chrome.com/blog/chrome-headless-shell).
 
+## Crawl without running proxies or browsers
+
+These run on [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=examples). Set `SPIDER_CLOUD_API_KEY` first. There is no Chrome to start and no proxy list to keep.
+
+A whole site saved as markdown files in `./storage/` [End to end](./spider_cloud_end_to_end.rs).
+
+- `cargo run --example spider_cloud_end_to_end --features="spider/sync spider/spider_cloud"`
+
+Each page printed as markdown [Markdown](./spider_cloud_markdown.rs).
+
+- `cargo run --example spider_cloud_markdown --features="spider/sync spider/spider_cloud"`
+
+Markdown and HTML of every page from the API [API](./spider_cloud_api.rs).
+
+- `cargo run --example spider_cloud_api --features="spider/sync spider/spider_cloud"`
+
+Your own requests through Spider's proxies [Proxy](./spider_cloud_proxy.rs).
+
+- `cargo run --example spider_cloud_proxy --features="spider/sync spider/spider_cloud"`
+
+A crawl in a remote browser [Remote browser](./spider_browser_cloud.rs).
+
+- `cargo run --example spider_browser_cloud --features="spider/sync spider/chrome spider/spider_cloud"`
+
+Screenshots from a remote browser, saved in `./storage/` [Remote browser screenshot](./spider_browser_cloud_screenshot.rs).
+
+- `cargo run --example spider_browser_cloud_screenshot --features="spider/sync spider/chrome spider/spider_cloud"`
+
+A web search, then the top results as markdown [Search](./spider_cloud_search.rs).
+
+- `cargo run --example spider_cloud_search --features="spider/sync spider/spider_cloud spider/search_spider_cloud" -- "rust async runtime"`
+
+The examples below run on your machine and need no key.
+
 ## Basic
 
 Simple concurrent crawl [Simple](./example.rs).

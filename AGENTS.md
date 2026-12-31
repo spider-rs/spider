@@ -66,7 +66,7 @@ Spider Cloud offloads crawling to managed infrastructure that supplies the proxi
 | **Proxy** (default) | Routes HTTP through `proxy.spider.cloud` | General crawling, transparent |
 | **Api** | `POST /crawl` per page | Need API-level control |
 | **Fallback** | Proxy first, `POST /crawl` on 403, 429 and 5xx | Mostly unprotected sites |
-| **Smart** | Proxy default, auto-fallback to `/scrape` with `stealth: true` on bot detection | **Production recommended** |
+| **Smart** | Proxy first, and a blocked page goes to the `/scrape` API, which can render it in a browser | **Production recommended** |
 
 ### Configuration
 
@@ -75,7 +75,7 @@ use spider::configuration::{SpiderCloudConfig, SpiderCloudMode};
 
 // Full control via SpiderCloudConfig
 let config = SpiderCloudConfig::new("sk-...")
-    .with_mode(SpiderCloudMode::Smart)       // proxy + stealth scrape fallback
+    .with_mode(SpiderCloudMode::Smart)       // proxy, then the scrape API for a blocked page
     .with_return_format("raw");              // "raw" = original HTML
 
 let mut website = Website::new("https://example.com")
@@ -88,9 +88,9 @@ let mut website = Website::new("https://example.com");
 website.with_spider_cloud("sk-...");
 ```
 
-**Smart mode** auto-detects bot protection via status codes (403, 429, 503, 520-530) and content markers (Cloudflare challenge, CAPTCHA, Distil, Imperva, Akamai). When detected, it falls back from proxy to the `/scrape` API with `stealth: true` automatically.
+**Smart mode** counts a page as blocked on status 403, 429 or 5xx, on an empty page, and on the text of common challenge pages. It then sends that page to the `/scrape` API.
 
-### Browser Cloud (remote headless Chrome via CDP)
+### Remote browser (CDP)
 
 Requires `features = ["spider_cloud", "chrome"]` (both).
 
@@ -98,8 +98,7 @@ Requires `features = ["spider_cloud", "chrome"]` (both).
 use spider::configuration::SpiderBrowserConfig;
 
 let browser = SpiderBrowserConfig::new("sk-...")
-    .with_stealth(true)          // anti-fingerprinting
-    .with_country("us");         // geo-targeting
+    .with_country("us");         // where the pages open from
 
 let mut website = Website::new("https://example.com")
     .with_limit(10)
@@ -110,7 +109,7 @@ let mut website = Website::new("https://example.com")
 website.crawl().await;
 ```
 
-Connects via `wss://browser.spider.cloud/v1/browser`. Use `.connection_url()` on `SpiderBrowserConfig` to see the full URL with auth params.
+Connects via `wss://browser.spider.cloud/v1/browser`. `.connection_url()` on `SpiderBrowserConfig` returns the full URL, which holds the API key, so do not log it.
 
 ### CLI
 
@@ -389,8 +388,15 @@ cargo run --example chrome --features chrome
 # Smart mode
 cargo run --example smart --features smart
 
-# Spider Cloud (browser)
-SPIDER_CLOUD_API_KEY=sk-... cargo run --example spider_browser_cloud --features "chrome spider_cloud"
+# Spider Cloud: a site as markdown files, the proxies alone, the API, search
+SPIDER_CLOUD_API_KEY=sk-... cargo run --example spider_cloud_end_to_end --features "spider/sync spider/spider_cloud"
+SPIDER_CLOUD_API_KEY=sk-... cargo run --example spider_cloud_proxy --features "spider/sync spider/spider_cloud"
+SPIDER_CLOUD_API_KEY=sk-... cargo run --example spider_cloud_api --features "spider/sync spider/spider_cloud"
+SPIDER_CLOUD_API_KEY=sk-... cargo run --example spider_cloud_search --features "spider/sync spider/spider_cloud spider/search_spider_cloud"
+
+# Spider Cloud: remote browser, crawl and screenshots
+SPIDER_CLOUD_API_KEY=sk-... cargo run --example spider_browser_cloud --features "spider/sync spider/chrome spider/spider_cloud"
+SPIDER_CLOUD_API_KEY=sk-... cargo run --example spider_browser_cloud_screenshot --features "spider/sync spider/chrome spider/spider_cloud"
 
 # AI automation (OpenAI vision)
 OPENAI_API_KEY=sk-... cargo run --example openai --features "chrome openai"

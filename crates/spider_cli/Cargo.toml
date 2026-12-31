@@ -2,7 +2,7 @@
 name = "spider_cli"
 version.workspace = true
 authors.workspace = true
-description = "The fastest web crawler CLI written in Rust."
+description = "Command-line web crawler and scraper, on your machine or through Spider Cloud."
 repository.workspace = true
 readme = "README.md"
 keywords = ["crawler", "spider", "spider_cli"]
