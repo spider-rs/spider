@@ -52,7 +52,12 @@ async fn main() {
                 let markdown = page.get_content();
                 let preview: String = markdown.chars().take(300).collect();
 
-                println!("[{}] {} bytes\n{}\n", page.status_code, markdown.len(), preview);
+                println!(
+                    "[{}] {} bytes\n{}\n",
+                    page.status_code,
+                    markdown.len(),
+                    preview
+                );
             }
         });
 
