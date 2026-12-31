@@ -25,39 +25,40 @@
 #![allow(clippy::too_many_arguments)]
 #![allow(clippy::type_complexity)]
 #![allow(clippy::vec_box)]
-//! Website crawling library that rapidly crawls all pages to
-//! gather links via isolated contexts.
+//! Crawl and scrape websites from Rust. Give Spider a URL and it follows the
+//! links, fetches the pages concurrently and hands you each page as it lands.
 //!
-//! Spider is multi-threaded crawler that can be configured
-//! to scrape web pages. It has the ability to gather
-//! millions of pages within seconds.
+//! The same code runs two ways. With one call a crawl goes through
+//! [Spider Cloud](https://spider.cloud), which supplies the proxies and the
+//! browsers. Without that call it runs on your machine, free and with no API key.
 //!
 //! # How to use Spider
 //!
-//! There are a couple of ways to use Spider:
+//! - [`crawl`]: crawl a site concurrently. A subscriber receives each page, with
+//!   its URL and content, as it is fetched.
 //!
-//! - [`crawl`]: start concurrently crawling a site. Can be used to send each page (including URL
-//!   and HTML) to a subscriber for processing, or just to gather links.
-//!
-//! - [`scrape`]: like `crawl`, but saves the HTML raw strings to parse after scraping is complete.
+//! - [`scrape`]: like `crawl`, but keeps the pages so you can read them when the
+//!   crawl ends.
 //!
 //! [`crawl`]: website/struct.Website.html#method.crawl
 //! [`scrape`]: website/struct.Website.html#method.scrape
 //!
-//! # Crawl with Spider Cloud
+//! # Crawl without running proxies or browsers
 //!
-//! [Spider Cloud](https://spider.cloud) runs the proxies and browsers for you. Enable the
-//! `spider_cloud` feature and set your API key. This example returns each page as markdown:
+//! [Spider Cloud](https://spider.cloud) sends each request through its proxies and
+//! renders a blocked page in a browser on its side. The `spider_cloud` feature is on
+//! by default, and nothing is sent until you call `with_spider_cloud_config`. Set
+//! `SPIDER_CLOUD_API_KEY`. This example returns each page as markdown:
 //!
 //! ```ignore
-//! use spider::configuration::{SpiderCloudConfig, SpiderCloudMode, SpiderCloudReturnFormat};
+//! use spider::configuration::{SpiderCloudConfig, SpiderCloudReturnFormat};
 //! use spider::tokio;
 //! use spider::website::Website;
 //!
 //! #[tokio::main]
 //! async fn main() {
-//!     let config = SpiderCloudConfig::new("YOUR_API_KEY")
-//!         .with_mode(SpiderCloudMode::Smart)
+//!     let config = SpiderCloudConfig::from_env()
+//!         .expect("set SPIDER_CLOUD_API_KEY")
 //!         .with_return_format(SpiderCloudReturnFormat::Markdown);
 //!
 //!     let mut website: Website = Website::new("https://example.com")
@@ -82,6 +83,36 @@
 //!     website.unsubscribe();
 //! }
 //! ```
+//!
+//! To use the proxies alone, set the mode. Your machine makes each request and
+//! every request leaves through a Spider Cloud proxy:
+//!
+//! ```ignore
+//! use spider::configuration::{SpiderCloudConfig, SpiderCloudMode};
+//!
+//! let config = SpiderCloudConfig::from_env()
+//!     .expect("set SPIDER_CLOUD_API_KEY")
+//!     .with_mode(SpiderCloudMode::Proxy);
+//! ```
+//!
+//! To render every page in a remote browser, add the `chrome` feature. There is no
+//! Chrome to install:
+//!
+//! ```ignore
+//! use spider::configuration::SpiderBrowserConfig;
+//! use spider::website::Website;
+//!
+//! let browser = SpiderBrowserConfig::new("YOUR_API_KEY").with_country("us");
+//!
+//! let mut website: Website = Website::new("https://example.com")
+//!     .with_limit(10)
+//!     .with_spider_browser_config(browser)
+//!     .build()
+//!     .unwrap();
+//! ```
+//!
+//! The [examples](https://github.com/spider-rs/spider/tree/main/examples) folder has a
+//! runnable file for each of these.
 //!
 //! # Crawl from your machine
 //!

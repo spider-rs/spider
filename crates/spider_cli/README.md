@@ -28,7 +28,7 @@ cargo install spider_cli
 cargo install -F smart spider_cli
 ```
 
-## Crawl with Spider Cloud
+## Crawl without running proxies or browsers
 
 [Spider Cloud](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=spider-cli) runs the proxies and browsers for you. Sign in once, and the CLI stores your key and uses it for later crawls.
 

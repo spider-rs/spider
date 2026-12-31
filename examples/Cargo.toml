@@ -370,6 +370,31 @@ path = "spider_browser_cloud.rs"
 required-features = ["spider/sync", "spider/chrome", "spider/spider_cloud"]
 
 [[example]]
+name = "spider_browser_cloud_screenshot"
+path = "spider_browser_cloud_screenshot.rs"
+required-features = ["spider/sync", "spider/chrome", "spider/spider_cloud"]
+
+[[example]]
+name = "spider_cloud_proxy"
+path = "spider_cloud_proxy.rs"
+required-features = ["spider/sync", "spider/spider_cloud"]
+
+[[example]]
+name = "spider_cloud_api"
+path = "spider_cloud_api.rs"
+required-features = ["spider/sync", "spider/spider_cloud"]
+
+[[example]]
+name = "spider_cloud_end_to_end"
+path = "spider_cloud_end_to_end.rs"
+required-features = ["spider/sync", "spider/spider_cloud"]
+
+[[example]]
+name = "spider_cloud_search"
+path = "spider_cloud_search.rs"
+required-features = ["spider/sync", "spider/spider_cloud", "spider/search_spider_cloud"]
+
+[[example]]
 name = "warc"
 path = "warc.rs"
 required-features = ["spider/sync", "spider/warc"]

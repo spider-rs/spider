@@ -1,16 +1,14 @@
-//! Spider Browser Cloud — remote CDP browser via `wss://browser.spider.cloud`.
-//!
-//! Connects to a managed Rust-based browser instance with stealth, proxies,
-//! and AI extraction built in.  Uses the same `chrome_connection_url` path
-//! as any local/remote Chrome instance.
+//! Crawl in a remote browser. Pages that need JavaScript render on Spider
+//! Cloud, over CDP at `wss://browser.spider.cloud`, so there is no Chrome to
+//! install or keep running. The crawl code is the same as for a local Chrome.
 //!
 //! ```bash
 //! SPIDER_CLOUD_API_KEY=your-key cargo run --example spider_browser_cloud --features="chrome spider_cloud"
 //! ```
 //!
 //! Optional env vars:
-//! - `SPIDER_BROWSER_STEALTH=1` — enable stealth/anti-fingerprinting
-//! - `SPIDER_BROWSER_COUNTRY=us` — geo-target the browser session
+//! - `SPIDER_BROWSER_STEALTH=1` sets the `stealth` option on the session
+//! - `SPIDER_BROWSER_COUNTRY=us` opens the pages from that country
 
 extern crate spider;
 
@@ -38,7 +36,8 @@ async fn crawl_with_spider_browser(url: &str) -> Result<()> {
         browser_cfg = browser_cfg.with_country(c);
     }
 
-    println!("Connecting to: {}", browser_cfg.connection_url());
+    // The connection URL holds the API key, so it is not printed.
+    println!("Connecting to a remote browser on Spider Cloud");
 
     let mut website: Website = Website::new(url)
         .with_limit(10)

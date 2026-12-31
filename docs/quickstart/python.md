@@ -8,6 +8,18 @@ The packages are on [GitHub Releases](https://github.com/spider-rs/spider/releas
 
 Wheels cover Python 3.9 and later on macOS, Windows x64, and Linux with glibc on x64 and arm64.
 
+Set `SPIDER_CLOUD_API_KEY` and this crawl runs on [Spider Cloud](../cloud.md). You run no proxies and no browser, and each page comes back as markdown:
+
+```python
+from spider_rs import Website
+
+website = Website("https://example.com").with_budget({"*": 50})
+website.with_spider_cloud(return_format="markdown")
+website.crawl(lambda page: print(page.url, page.content))
+```
+
+Leave out `with_spider_cloud` and the same crawl runs from your machine and needs no key:
+
 ```python
 from spider_rs import Website
 
@@ -18,13 +30,7 @@ print(website.get_links())
 
 The function runs for each page. An exception in it is printed, and the crawl goes on. Call `website.stop()` in it to end the crawl early. Call `scrape()` instead of `crawl()` to keep the pages and read them with `get_pages()`.
 
-To send the same crawl through [Spider Cloud](../cloud.md), set `SPIDER_CLOUD_API_KEY` and add one line:
-
-```python
-website.with_spider_cloud(return_format="markdown")
-```
-
-Pages that need JavaScript render in your own Chrome when you pass `headless=True` to `crawl`.
+On your machine, pages that need JavaScript render in your own Chrome when you pass `headless=True` to `crawl`.
 
 ## More examples
 

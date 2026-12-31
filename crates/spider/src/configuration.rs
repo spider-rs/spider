@@ -3135,7 +3135,8 @@ pub enum SearchProviderType {
 
 // ─── Spider Cloud ───────────────────────────────────────────────────────────
 
-/// Integration mode for [spider.cloud](https://spider.cloud).
+/// How a crawl uses [Spider Cloud](https://spider.cloud): the proxies alone, the
+/// API for every page, or the proxies with the API for pages a site blocks.
 #[cfg(feature = "spider_cloud")]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -3255,10 +3256,12 @@ impl std::fmt::Display for SpiderCloudConfigError {
 #[cfg(feature = "spider_cloud")]
 impl std::error::Error for SpiderCloudConfigError {}
 
-/// Configuration for spider.cloud integration.
+/// Send a crawl through [Spider Cloud](https://spider.cloud), so you run no
+/// proxies or browsers of your own.
 ///
-/// Spider Cloud provides anti-bot bypass, proxy rotation, and high-throughput
-/// data collection. Sign up at <https://spider.cloud> to obtain an API key.
+/// Each request leaves through Spider's proxies. Depending on the mode, a page
+/// that a site blocks goes to the API, which can render it in a browser. Get an
+/// API key at <https://spider.cloud>.
 #[cfg(feature = "spider_cloud")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -3567,9 +3570,11 @@ impl SpiderCloudConfig {
 
 // ─── Spider Browser Cloud ────────────────────────────────────────────────────
 
-/// Configuration for [Spider Browser Cloud](https://spider.cloud/docs/api#browser).
+/// Render pages in a remote browser on
+/// [Spider Cloud](https://spider.cloud/docs/api#browser), with no Chrome to
+/// install or keep running.
 ///
-/// Connects to a remote Chromium instance via CDP over WebSocket at
+/// Connects to the browser via CDP over WebSocket at
 /// `wss://browser.spider.cloud/v1/browser`.  Authentication is via
 /// `?token=API_KEY` query parameter.
 ///

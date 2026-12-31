@@ -4,7 +4,7 @@
 
 <h1 align="center">Spider</h1>
 
-<p align="center">Crawl and scrape the web from Rust, Python or Node.js, on Spider Cloud or your own machine.</p>
+<p align="center">Crawl any site from Rust, Python or Node.js, without running proxies or browsers.</p>
 
 <p align="center">
   <a href="https://crates.io/crates/spider"><img src="https://img.shields.io/crates/v/spider.svg" alt="Crates.io version"></a>
@@ -22,12 +22,11 @@
   <a href="https://discord.spider.cloud">Discord</a>
 </p>
 
-Give Spider a URL and it crawls the site, handing you each page as it lands. It comes in two forms with the same API:
+Give Spider a URL and it crawls the site, handing you each page as it lands.
 
-- [**Spider Cloud**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=intro) is the hosted one. Requests go out through Spider's proxies, with exits in 199+ countries, and Spider runs the browsers for pages that need them.
-- **Open source Spider** is the MIT licensed crawler you install. It runs on your machine, free and without an API key.
+Add one call and the crawl runs on [**Spider Cloud**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=intro). Each request leaves through Spider's proxies, with exits in 199+ countries, and pages that need JavaScript render in a browser on Spider's side. You keep your code and run no proxy pool and no Chrome.
 
-You move a crawl between them with one call.
+Leave the call out and the same code crawls from your machine. That crawler is MIT licensed, free and needs no API key.
 
 ## Install
 
@@ -41,7 +40,7 @@ pip install spider_rs --find-links https://github.com/spider-rs/spider/releases/
 
 The Python packages are on GitHub Releases. PyPI still has an older version, so keep `--find-links` in the command.
 
-## Crawl with Spider Cloud
+## Crawl without running proxies or browsers
 
 [**Get an API key**](https://spider.cloud/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=cta), no card required, and set it as `SPIDER_CLOUD_API_KEY`. These examples print a site as markdown.
 
@@ -100,9 +99,51 @@ async fn main() {
 
 Each request goes through Spider's proxies. When a site blocks one, Spider sends that page to the scrape API, which can render it in a browser. [Spider Cloud from the packages](https://github.com/spider-rs/spider/blob/main/docs/cloud.md) lists the modes and what each one bills.
 
-## Run it locally
+### Send your own requests through Spider's proxies
 
-Leave out the Spider Cloud call and the same code crawls from your machine. The crawler fetches over plain HTTP, and it can render pages that need JavaScript in headless Chrome. On an Apple M1 Max it crawled 100,000 pages over loopback in 3.9 seconds. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the setup.
+In `proxy` mode your machine makes each request and follows the links. Every request leaves through a Spider Cloud proxy, and you manage no proxy list.
+
+```rust
+use spider::configuration::{SpiderCloudConfig, SpiderCloudMode};
+
+let cloud = SpiderCloudConfig::from_env()
+    .expect("set SPIDER_CLOUD_API_KEY")
+    .with_mode(SpiderCloudMode::Proxy);
+```
+
+### Render pages in a remote browser
+
+With the `chrome` feature, every page loads in a browser on Spider Cloud. There is no Chrome to install or keep running, and `with_country` picks where the pages open from.
+
+```rust
+use spider::configuration::SpiderBrowserConfig;
+use spider::website::Website;
+
+let browser = SpiderBrowserConfig::new(api_key).with_country("us");
+
+let mut website = Website::new("https://example.com")
+    .with_limit(10)
+    .with_spider_browser_config(browser)
+    .build()
+    .unwrap();
+```
+
+### Run one end to end
+
+Each of these runs with `SPIDER_CLOUD_API_KEY` set. The run command is at the top of the file.
+
+| You want | Example |
+|---|---|
+| A whole site saved as markdown files | [`spider_cloud_end_to_end.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_cloud_end_to_end.rs) |
+| Markdown and HTML of every page from the API | [`spider_cloud_api.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_cloud_api.rs) |
+| Your own requests through Spider's proxies | [`spider_cloud_proxy.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_cloud_proxy.rs) |
+| A crawl in a remote browser | [`spider_browser_cloud.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_browser_cloud.rs) |
+| Screenshots from a remote browser | [`spider_browser_cloud_screenshot.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_browser_cloud_screenshot.rs) |
+| A web search, then the top results as markdown | [`spider_cloud_search.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_cloud_search.rs) |
+
+## Run it on your machine
+
+Leave out the Spider Cloud call and the same code crawls from your machine. The crawler fetches over plain HTTP, and it can render pages that need JavaScript in headless Chrome. The [benchmark](https://github.com/spider-rs/spider/blob/main/benches/BENCHMARKS.md) has the local throughput run and its setup.
 
 ```rust
 use spider::{tokio, website::Website};
@@ -180,7 +221,7 @@ Spider Cloud hosts an MCP server at `https://mcp.spider.cloud/mcp`. It signs in 
 ## Learn more
 
 - Get started with [Rust](https://github.com/spider-rs/spider/blob/main/docs/quickstart/rust.md), [Python](https://github.com/spider-rs/spider/blob/main/docs/quickstart/python.md) or [Node.js](https://github.com/spider-rs/spider/blob/main/docs/quickstart/javascript.md)
-- [73 runnable examples](https://github.com/spider-rs/spider/tree/main/examples)
+- [Runnable examples](https://github.com/spider-rs/spider/tree/main/examples)
 - [API docs](https://docs.rs/spider) on docs.rs
 - [Guides](https://spider.cloud/guides/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-guides) for recipes and integrations
 - [Web scraper](https://spider.cloud/web-scraper/?utm_source=github&utm_medium=readme&utm_campaign=github-readme-top-of-funnel&utm_content=learn-scraper) to try one page in the browser with no account

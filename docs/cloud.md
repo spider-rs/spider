@@ -29,7 +29,7 @@ Set a page limit while you try things out. It caps the pages of a cloud crawl as
 
 `proxy` mode cannot run a browser. Python and Node.js refuse to start one in that mode. In Rust, a browser started in `proxy` mode loads pages from your own machine.
 
-In Rust, `with_spider_cloud("key")` is the short form for `proxy` mode.
+In Rust, `SpiderCloudConfig::from_env()` starts in `smart` mode. `SpiderCloudConfig::new("key")` and `with_spider_cloud("key")` start in `proxy` mode.
 
 ## Return formats
 
@@ -38,6 +38,39 @@ In Rust, `with_spider_cloud("key")` is the short form for `proxy` mode.
 In Rust, `with_return_formats` keeps several formats of each page, and `page.get_content_for("markdown")` returns one of them.
 
 Some paths do not use the API. In the Rust crate these are `crawl_raw_send`, the calls that ask for Chrome by name, and pages that only the `sitemap` feature finds. The calls that ask for Chrome by name can load pages from your own machine. A page served from the local cache comes back as HTML. The Rust crate's `decentralized` feature ignores the Spider Cloud settings.
+
+## Remote browser
+
+The Rust crate can also load every page in a browser on Spider Cloud. Add the `chrome` feature and pass a `SpiderBrowserConfig`. There is no Chrome to install or keep running.
+
+```rust
+use spider::configuration::SpiderBrowserConfig;
+use spider::website::Website;
+
+let browser = SpiderBrowserConfig::new(api_key).with_country("us");
+
+let mut website = Website::new("https://example.com")
+    .with_limit(10)
+    .with_spider_browser_config(browser)
+    .build()
+    .unwrap();
+```
+
+`with_country` picks the country the pages open from. Screenshots and the other Chrome calls work as they do with a local Chrome. The connection URL holds your API key, so do not log `connection_url()`.
+
+## Search
+
+With the `search_spider_cloud` feature, `SpiderCloudProvider` returns ranked links for a query on the same key. [`spider_cloud_search.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_cloud_search.rs) searches, then reads the top results as markdown.
+
+## Runnable examples
+
+| You want | Example |
+|---|---|
+| A whole site saved as markdown files | [`spider_cloud_end_to_end.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_cloud_end_to_end.rs) |
+| Markdown and HTML of every page from the API | [`spider_cloud_api.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_cloud_api.rs) |
+| Your own requests through Spider's proxies | [`spider_cloud_proxy.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_cloud_proxy.rs) |
+| A crawl in a remote browser | [`spider_browser_cloud.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_browser_cloud.rs) |
+| Screenshots from a remote browser | [`spider_browser_cloud_screenshot.rs`](https://github.com/spider-rs/spider/blob/main/examples/spider_browser_cloud_screenshot.rs) |
 
 ## Errors
 
